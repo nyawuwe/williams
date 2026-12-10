@@ -47,7 +47,7 @@ Le fil affiche les étapes consultées, les réponses écrites mot à mot, les r
 
 ### Un visage, plusieurs sentiments
 
-Les couleurs, la matière, le regard et la forme des yeux évoluent ensemble. Huit sentiments et cinq gestes sont disponibles dans les réglages.
+Les couleurs, la matière, le regard et la forme des yeux évoluent ensemble. Huit sentiments et six gestes sont disponibles dans les réglages.
 
 <table>
   <tr>
@@ -158,5 +158,7 @@ Pour une réponse diffusée en continu, le relais peut envoyer les étapes et le
 ## Licence
 
 Williams est distribué sous [licence MIT](LICENSE).
+
+Créé par Kevin NYAWUWE et Olivier BOULEY.
 
 Copyright (c) 2026 Kevin NYAWUWE.
