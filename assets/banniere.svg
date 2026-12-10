@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="480" viewBox="0 0 1600 480" role="img" aria-labelledby="titre description">
+  <title id="titre">Williams, le buste lumineux</title>
+  <desc id="description">Bannière Williams avec sa mascotte colorée et sa devise : une présence lumineuse pour vos conversations.</desc>
+  <defs>
+    <linearGradient id="fond" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#111217"/>
+      <stop offset="1" stop-color="#202027"/>
+    </linearGradient>
+    <radialGradient id="ambiance-rose" cx="0" cy="0" r="1" gradientTransform="translate(280 200) rotate(90) scale(350 420)">
+      <stop stop-color="#ed7798" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#ed7798" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="ambiance-lavande" cx="0" cy="0" r="1" gradientTransform="translate(1400 460) rotate(180) scale(410 600)">
+      <stop stop-color="#a99bd0" stop-opacity="0.17"/>
+      <stop offset="1" stop-color="#a99bd0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="matiere" x1="0" y1="0" x2="0.18" y2="1">
+      <stop offset="0" stop-color="#a78bc9"/>
+      <stop offset="0.25" stop-color="#ed7798"/>
+      <stop offset="0.47" stop-color="#ff9d4d"/>
+      <stop offset="0.60" stop-color="#f6e765"/>
+      <stop offset="0.78" stop-color="#a99bd0"/>
+      <stop offset="1" stop-color="#d9eee4"/>
+    </linearGradient>
+    <radialGradient id="lumiere" cx="0.38" cy="0.28" r="0.72">
+      <stop stop-color="#ffffff" stop-opacity="0.34"/>
+      <stop offset="0.52" stop-color="#ffffff" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="halo" x="-30%" y="-20%" width="160%" height="150%">
+      <feGaussianBlur stdDeviation="5"/>
+    </filter>
+    <filter id="ombre" x="-30%" y="-30%" width="160%" height="180%">
+      <feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#000000" flood-opacity="0.28"/>
+    </filter>
+    <path id="silhouette" d="M160 18C101 18 73 63 78 123c4 50 25 94 59 111v25c0 17-20 25-59 39-42 15-59 34-62 62h288c-3-28-20-47-62-62-39-14-59-22-59-39v-25c34-17 55-61 59-111 5-60-23-105-82-105Z"/>
+  </defs>
+  <rect width="1600" height="480" rx="28" fill="url(#fond)"/>
+  <rect width="1600" height="480" rx="28" fill="url(#ambiance-rose)"/>
+  <rect width="1600" height="480" rx="28" fill="url(#ambiance-lavande)"/>
+  <g opacity="0.12" fill="#ffffff">
+    <circle cx="548" cy="74" r="2"/><circle cx="620" cy="74" r="2"/><circle cx="692" cy="74" r="2"/>
+    <circle cx="1330" cy="94" r="2"/><circle cx="1402" cy="94" r="2"/><circle cx="1474" cy="94" r="2"/>
+    <circle cx="1330" cy="386" r="2"/><circle cx="1402" cy="386" r="2"/><circle cx="1474" cy="386" r="2"/>
+  </g>
+  <g transform="translate(92 45) scale(1.08)" filter="url(#ombre)">
+    <use href="#silhouette" fill="#ef9b9f" opacity="0.24" filter="url(#halo)"/>
+    <use href="#silhouette" fill="url(#matiere)" stroke="#ffffff" stroke-opacity="0.5" stroke-width="1.5"/>
+    <use href="#silhouette" fill="url(#lumiere)"/>
+    <g fill="#ffffff">
+      <ellipse cx="124" cy="151" rx="14" ry="20" transform="rotate(9 124 151)"/>
+      <ellipse cx="196" cy="151" rx="14" ry="20" transform="rotate(-9 196 151)"/>
+      <g transform="translate(160 88)" stroke="#ffffff" stroke-width="7" stroke-linecap="round">
+        <path d="M0-22V22M-22 0H22M-15.6-15.6 15.6 15.6M15.6-15.6-15.6 15.6"/>
+        <circle r="5" stroke="none"/>
+      </g>
+    </g>
+  </g>
+  <g font-family="Inter, Segoe UI, Arial, sans-serif">
+    <text x="530" y="208" fill="#f7f6f3" font-size="104" font-weight="650" letter-spacing="-4">Williams</text>
+    <text x="536" y="268" fill="#d5d3da" font-size="31">Une présence lumineuse pour vos conversations.</text>
+    <g transform="translate(536 318)">
+      <rect width="434" height="54" rx="27" fill="#ffffff" fill-opacity="0.07" stroke="#ffffff" stroke-opacity="0.18"/>
+      <circle cx="29" cy="27" r="5" fill="#b9dd86"/>
+      <text x="49" y="35" fill="#dedce3" font-size="20" letter-spacing="0.4">DÉMO INTERACTIVE · SANS DÉPENDANCE</text>
+    </g>
+  </g>
+</svg>
