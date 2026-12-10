@@ -1,0 +1,799 @@
+// Interface de Williams : un dock en bas, une couronne de pastilles qui en sort, et un grand panneau de verre blanc.
+// Quand une partie s'ouvre, Williams se ramasse en boule dans le coin pour lui laisser la place : le panneau occupe
+// l'espace libéré, la navigation passe dans une colonne (ordinateur) ou une rangée (téléphone) à côté de la boule.
+// Tout est simulé dans cette page : aucune requête, aucune commande réelle sur la machine.
+(function (global) {
+  'use strict';
+
+  const svg = (d, t = 18) => `<svg viewBox="0 0 24 24" width="${t}" height="${t}" aria-hidden="true" focusable="false">${d}</svg>`;
+  // icônes au trait, toutes en 24 x 24, trait de 1,5 (feuille de style), dessinées pour un verre clair
+  const I = {
+    couronne: '<circle cx="4.5" cy="15.5" r="2"/><circle cx="9" cy="8.5" r="2"/><circle cx="15" cy="8.5" r="2"/><circle cx="19.5" cy="15.5" r="2"/>',
+    haut: '<path d="m18 15-6-6-6 6"/>',
+    fermer: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    retour: '<path d="m15 18-6-6 6-6"/>',
+    discussion: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+    agents: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+    poste: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20"/>',
+    reglages: '<path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/>',
+    recherche: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    redaction: '<path d="M12 20h9"/><path d="M16.4 3.6a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z"/>',
+    code: '<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>',
+    agenda: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+    batterie: '<rect x="2" y="7" width="16" height="10" rx="2"/><path d="M22 11v2"/>',
+    reseau: '<path d="M2 9a15 15 0 0 1 20 0"/><path d="M5 12.5a10 10 0 0 1 14 0"/><path d="M8.5 16a5 5 0 0 1 7 0"/><path d="M12 19.5h.01"/>',
+    memoire: '<rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>',
+    disque: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+    fenetre: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/>',
+    onglet: '<path d="M3 20V8a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9"/><path d="M2 20h20"/>',
+    fichier: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/>',
+    tableur: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>',
+    verrou: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    veille: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/>',
+    volume: '<path d="M11 5 6 9H3v6h3l5 4Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>',
+    luminosite: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    alerte: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/>',
+    activite: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+    calendrier: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/>',
+    corbeille: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/>',
+    galerie: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8" cy="10" r="1.5"/><path d="m21 15-5-5-8 7"/><path d="M3 15l4-4 3 3"/>',
+    video: '<rect x="2" y="5" width="14" height="14" rx="2"/><path d="m22 8-6 4 6 4Z"/>',
+    pdf: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/><path d="M8 13h2.5a1.5 1.5 0 0 1 0 3H8v-3Zm0 3v2"/>',
+    html: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/><path d="m10 13-2 2 2 2M14 13l2 2-2 2"/>',
+    audio: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+    appareil: '<rect x="6" y="2" width="12" height="20" rx="2"/><path d="M10 18h4"/>',
+    ordinateur: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+    lien: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+    espace: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+    sujet: '<path d="M4 6h16M4 12h10M4 18h7"/>',
+  };
+  const f = ' ';   // espace fine insécable, avant ?, :, %
+  const lisse = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
+  const px = (v) => v + 'px';
+  const echapper = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const sansAccents = (t) => String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLocaleLowerCase('fr');
+
+  const PARTIES = {
+    discussion: { nom: 'Discussion', icone: I.discussion },
+    medias: { nom: 'Médias', icone: I.galerie },
+    agents: { nom: 'Agents', icone: I.agents },
+    poste: { nom: 'Poste', icone: I.poste },
+    appareils: { nom: 'Appareils', icone: I.appareil },
+    reglages: { nom: 'Réglages', icone: I.reglages },
+  };
+  const ORDRE = Object.keys(PARTIES);
+
+  // couronne : arc de cercle de rayon 176 px centré 30 px sous le centre du dock
+  const POSITIONS = [-56, -34, -12, 12, 34, 56].map((a) => { const t = a * Math.PI / 180; return [Math.round(176 * Math.sin(t)), Math.round(30 - 176 * Math.cos(t))]; });
+  const DESSUS_ARC = -Math.min(...POSITIONS.map((p) => p[1])) + 28 - 26;   // de combien la couronne dépasse le haut du dock
+  const DOCK = { l: 280, h: 52 };
+  // forme compacte : centre et rayon de la boule (px CSS), largeur de la colonne qui la porte sur ordinateur,
+  // hauteur de la bande des notifications au-dessus du panneau ; téléphone : hauteur de la rangée de la boule
+  const BOULE = { ordi: { x: 74, y: 72, r: 44 }, tel: { x: 38, y: 40, r: 26 } };
+  const COLONNE = 148, BANDE = 72, MARGE = 24, RANGEE_TEL = 80, MARGE_TEL = 8;
+
+  // ---------- verre blanc : arête qui réfracte sur 24 px, centre pur à peine adouci, légère teinte blanche ----------
+  // Chaque élément de verre reçoit son filtre, à sa taille : quatre bandes de 24 px posées au pixel près le long de ses
+  // bords droits (sous-régions de primitives en px), faites de toutes petites images de 24 × 1 px étirées, et quatre
+  // coins de la taille de son arrondi, où le décalage suit la normale de l'arc : c'est là que les lignes du fond se
+  // courbent. Une image de la taille du panneau coûtait 50 ms par image au moteur ; ces morceaux ne coûtent rien.
+  // Cartes : rouge = décalage horizontal, vert = vertical, 128 = aucun ; masque : alpha de l'arête.
+  const B = 24;   // largeur de l'arête ; le décalage y va jusqu'à 13 px : les lignes du fond se resserrent et se courbent sans se replier
+  const ECLAIRCIR = ['R', 'G', 'B'].map((c) => `<feFunc${c} type="linear" slope=".86" intercept=".14"/>`).join('');
+  function bande(vertical, f) {   // f(t) -> [r, v, b, a], t = 0 au bord, 1 à B px dedans
+    const c = document.createElement('canvas'); c.width = vertical ? 1 : B; c.height = vertical ? B : 1;
+    const g = c.getContext('2d'), im = g.createImageData(c.width, c.height);
+    for (let i = 0; i < B; i++) im.data.set(f((i + 0.5) / B).map(Math.round), 4 * i);
+    g.putImageData(im, 0, 0); return c.toDataURL();
+  }
+  let BANDES = null;
+  function bandes() {
+    if (BANDES) return BANDES;
+    const k = (t) => Math.pow(1 - t, 1.6);   // le décalage s'éteint sur la largeur de l'arête, plus vite près du dedans
+    const retourne = (f) => (t) => f(1 - t);
+    const g = (t) => [128 + 127 * k(t), 128, 0, 255], h = (t) => [128, 128 + 127 * k(t), 0, 255];
+    const masque = (t) => [255, 255, 255, 255 * (1 - t)];
+    BANDES = {
+      g: bande(false, g), d: bande(false, retourne((t) => [128 - 128 * k(t), 128, 0, 255])),
+      h: bande(true, h), b: bande(true, retourne((t) => [128, 128 - 128 * k(t), 0, 255])),
+      mg: bande(false, masque), md: bande(false, retourne(masque)), mh: bande(true, masque), mb: bande(true, retourne(masque)),
+    };
+    return BANDES;
+  }
+  // Coins : carrés de côté c (au moins l'arrondi r, jusqu'à 72 px). L'épaisseur de l'arête suit la vraie distance au
+  // bord arrondi ; la direction du décalage tourne, elle, sur tout le carré, comme autour d'un arc de rayon c : le long
+  // du bord, à l'approche du coin, les lignes qui le traversent sont tirées de côté et se courbent.
+  const COINS = {};
+  function coins(r, c) {
+    const cle = r + '-' + c;
+    if (COINS[cle]) return COINS[cle];
+    const fait = (sx, sy, masque) => {   // sx, sy : -1 coin gauche ou haut, +1 coin droit ou bas
+      const cv = document.createElement('canvas'); cv.width = cv.height = c;
+      const g = cv.getContext('2d'), im = g.createImageData(c, c);
+      for (let j = 0; j < c; j++) for (let i = 0; i < c; i++) {
+        const x = sx < 0 ? i + 0.5 : c - i - 0.5, y = sy < 0 ? j + 0.5 : c - j - 0.5;   // repère du coin haut gauche
+        const dist = x < r && y < r ? r - Math.hypot(x - r, y - r) : Math.min(x, y);       // distance au bord arrondi
+        const t = Math.min(1, Math.max(0, dist / B)), k = Math.pow(1 - t, 1.6);
+        const vx = x - c, vy = y - c, d = Math.hypot(vx, vy) || 1;
+        const nx = (sx < 0 ? 1 : -1) * vx / d, ny = (sy < 0 ? 1 : -1) * vy / d;   // normale sortante, à l'écran
+        im.data.set(masque ? [255, 255, 255, 255 * (1 - t)] : [128 - 127 * k * nx, 128 - 127 * k * ny, 0, 255].map(Math.round), 4 * (j * c + i));
+      }
+      g.putImageData(im, 0, 0); return cv.toDataURL();
+    };
+    COINS[cle] = { hg: fait(-1, -1), hd: fait(1, -1), bg: fait(-1, 1), bd: fait(1, 1), mhg: fait(-1, -1, true), mhd: fait(1, -1, true), mbg: fait(-1, 1, true), mbd: fait(1, 1, true) };
+    return COINS[cle];
+  }
+  function filtreVerre(id, w, h, ra) {
+    const r = Math.max(B, Math.min(72, Math.floor(w / 2), Math.floor(h / 2), Math.max(ra, 72)));   // côté des carrés de coin
+    const I = bandes(), K = coins(Math.min(ra, r), r), im = (href, x, y, l, t, res) => l > 0 && t > 0 ? `<feImage href="${href}" x="${x}" y="${y}" width="${l}" height="${t}" preserveAspectRatio="none" result="${res}"/>` : '';
+    const noeuds = (n) => n.map((x) => `<feMergeNode in="${x}"/>`).join('');
+    const pres = [h - 2 * r > 0, h - 2 * r > 0, w - 2 * r > 0, w - 2 * r > 0];   // bords droits présents (un dock en pilule n'en a que deux)
+    const garder = (n) => n.filter((x, i) => i >= 4 || pres[i]);
+    return `<filter id="${id}" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${h}" color-interpolation-filters="sRGB">
+      <feFlood flood-color="rgb(128,128,0)" result="neutre"/>
+      ${im(I.g, 0, r, B, h - 2 * r, 'g')}${im(I.d, w - B, r, B, h - 2 * r, 'd')}${im(I.h, r, 0, w - 2 * r, B, 'h')}${im(I.b, r, h - B, w - 2 * r, B, 'b')}
+      ${im(K.hg, 0, 0, r, r, 'chg')}${im(K.hd, w - r, 0, r, r, 'chd')}${im(K.bg, 0, h - r, r, r, 'cbg')}${im(K.bd, w - r, h - r, r, r, 'cbd')}
+      <feMerge result="carte"><feMergeNode in="neutre"/>${noeuds(garder(['g', 'd', 'h', 'b', 'chg', 'chd', 'cbg', 'cbd']))}</feMerge>
+      ${im(I.mg, 0, r, B, h - 2 * r, 'mg')}${im(I.md, w - B, r, B, h - 2 * r, 'md')}${im(I.mh, r, 0, w - 2 * r, B, 'mh')}${im(I.mb, r, h - B, w - 2 * r, B, 'mb')}
+      ${im(K.mhg, 0, 0, r, r, 'mchg')}${im(K.mhd, w - r, 0, r, r, 'mchd')}${im(K.mbg, 0, h - r, r, r, 'mcbg')}${im(K.mbd, w - r, h - r, r, r, 'mcbd')}
+      <feMerge result="bord">${noeuds(garder(['mg', 'md', 'mh', 'mb', 'mchg', 'mchd', 'mcbg', 'mcbd']))}</feMerge>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.5" edgeMode="duplicate" result="net"/>
+      <feDisplacementMap in="net" in2="carte" scale="26" xChannelSelector="R" yChannelSelector="G" result="refracte"/>
+      <feComposite in="refracte" in2="bord" operator="in" result="arete"/>
+      <feComposite in="arete" in2="net" operator="over" result="verre"/>
+      <feColorMatrix in="verre" type="saturate" values="1.2" result="vif"/>
+      <feComponentTransfer in="vif">${ECLAIRCIR}</feComponentTransfer>
+    </filter>`;
+  }
+  // chaque .verre (hors billes de la couronne) suit sa taille ; son filtre est refait quand elle change
+  let nVerre = 0;
+  const filtres = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  filtres.setAttribute('class', 'verre-filtres'); filtres.setAttribute('aria-hidden', 'true'); filtres.setAttribute('width', '0'); filtres.setAttribute('height', '0');
+  const suiviVerre = new ResizeObserver((entrees) => {
+    for (const e of entrees) {
+      const el = e.target, w = Math.round(el.offsetWidth), h = Math.round(el.offsetHeight);
+      if (!w && !h) continue;   // masqué : il garde son filtre pour sa prochaine apparition
+      if (w < 2 * B || h < 2 * B) { el.style.removeProperty('--refraction'); delete el.dataset.verreTaille; continue; }
+      if (!el.dataset.verre) el.dataset.verre = 'verre-' + ++nVerre;
+      const r = Math.max(B, Math.min(Math.round(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0), Math.floor(w / 2), Math.floor(h / 2)));
+      const id = el.dataset.verre, cle = w + 'x' + h + 'r' + r;
+      if (el.dataset.verreTaille === cle) continue;
+      el.dataset.verreTaille = cle;
+      filtres.querySelector('#' + id)?.remove();
+      filtres.insertAdjacentHTML('beforeend', filtreVerre(id, w, h, r));
+      el.style.setProperty('--refraction', `url(#${id})`);
+    }
+  });
+  function refracter(racine) { for (const el of racine.querySelectorAll ? [racine, ...racine.querySelectorAll('.verre')] : []) if (el.classList?.contains('verre') && !el.classList.contains('bille')) suiviVerre.observe(el); }
+
+  // ---------- données simulées ----------
+  const SOURCE = global.SourceWilliams.active;
+  const AGENT_ICONES = { recherche: I.recherche, redaction: I.redaction, code: I.code, agenda: I.agenda };
+  const AGENTS = SOURCE.agents().map((a) => ({ ...a, icone: AGENT_ICONES[a.id] }));
+  const ETATS = { repos: 'Au repos', occupe: 'Occupé', termine: 'Terminé' };
+  const sous = (t) => `<span class="sous">${t}</span>`;
+  const jauge = (p) => `<span class="jauge" aria-hidden="true"><i style="width:${p}%"></i></span>`;
+  const ligne = (icone, titre, detail, droite = '') => `<li class="ligne"><span class="puce">${svg(icone)}</span>` +
+    `<span class="texte"><span class="titre-ligne">${titre}</span>${detail}</span>${droite}</li>`;
+  const ICONE_TYPE = (m) => ({ image: I.galerie, video: I.video, audio: I.audio }[m.type]) || (m.piece?.type === 'PDF' ? I.pdf : m.piece?.type === 'HTML' ? I.html : I.fichier);
+  const GENRE = (m) => m.type === 'image' ? 'Images' : m.type === 'video' ? 'Vidéos' : m.type === 'audio' ? 'Audio' : m.piece?.type === 'PDF' ? 'PDF' : m.piece?.type === 'HTML' ? 'HTML' : 'Documents';
+  // vignette dessinée : deux teintes par type, pour qu'une galerie de démonstration ne soit pas une liste d'icônes
+  const TEINTES = { Images: ['#f9c4d2', '#fde7b0'], Vidéos: ['#c9d7ff', '#d9c8ff'], Audio: ['#c8f0de', '#d6ecff'], PDF: ['#ffd4c2', '#ffe9d6'], HTML: ['#d7e9ff', '#e4f7ef'], Documents: ['#e9e4f7', '#f4eee2'] };
+
+  function monter() {
+    document.body.appendChild(filtres);
+    // la réfraction par filtre SVG en arrière-plan n'existe que dans les moteurs Chromium ; ailleurs, flou et éclat seuls
+    if (/Chrome\/\d/.test(navigator.userAgent)) document.documentElement.classList.add('refraction');
+    const reduit = matchMedia('(prefers-reduced-motion: reduce)');
+    const large = () => innerWidth >= 820;
+    const finePointe = matchMedia('(pointer: fine)');
+
+    // ---------- dock et couronne ----------
+    const basEl = document.createElement('div'); basEl.id = 'bas';
+    basEl.innerHTML =
+      '<div id="couronne" role="group" aria-label="Parties" data-ouverte="false">' +
+        ORDRE.map((c, i) => `<button type="button" class="pastille" data-partie="${c}" aria-label="${PARTIES[c].nom}" style="--x:${POSITIONS[i][0]}px;--y:${POSITIONS[i][1]}px">` +
+          `<span class="bille verre">${svg(PARTIES[c].icone)}<span class="signal" aria-hidden="true"></span></span><span class="nom" aria-hidden="true">${PARTIES[c].nom}</span></button>`).join('') +
+      '</div>' +
+      '<div id="dock" class="verre">' +
+        `<button type="button" class="dock-rond" aria-label="Parties" aria-expanded="false" aria-controls="couronne">${svg(I.couronne)}</button>` +
+        `<button type="button" class="dock-texte" aria-controls="vue" aria-expanded="false"><span class="dock-libelle">Écrire à Williams</span><span class="dock-fleche">${svg(I.haut)}</span></button>` +
+      '</div>';
+    document.body.appendChild(basEl);
+    const couronne = basEl.querySelector('#couronne'), pastilles = [...couronne.querySelectorAll('.pastille')];
+    const dock = basEl.querySelector('#dock'), rond = dock.querySelector('.dock-rond'), texte = dock.querySelector('.dock-texte');
+    const libelle = dock.querySelector('.dock-libelle');
+    couronne.inert = true;
+
+    // ---------- navigation à côté de la boule : colonne (ordinateur) ou rangée (téléphone) ----------
+    const rail = document.createElement('nav'); rail.id = 'rail'; rail.className = 'verre'; rail.setAttribute('aria-label', 'Parties');
+    rail.innerHTML = ORDRE.map((c) => `<button type="button" class="onglet" data-partie="${c}" aria-label="${PARTIES[c].nom}">${svg(PARTIES[c].icone, 20)}<span class="onglet-nom">${PARTIES[c].nom}</span><span class="signal" aria-hidden="true"></span></button>`).join('');
+    document.body.appendChild(rail);
+    rail.inert = true;
+    const onglets = [...rail.querySelectorAll('.onglet')];
+
+    // ---------- panneau ----------
+    const vue = document.createElement('section');
+    vue.id = 'vue'; vue.className = 'verre'; vue.dataset.etat = 'ferme'; vue.setAttribute('aria-labelledby', 'vue-titre');
+    vue.innerHTML = '<div class="vue-cadre"><div class="vue-tete"><h2 class="vue-titre" id="vue-titre" tabindex="-1"></h2><span class="vue-meta"></span>' +
+      `<button type="button" class="vue-fermer" aria-label="Revenir à Williams" data-infobulle="Revenir à Williams">${svg(I.fermer)}</button></div>` +
+      ORDRE.map((c) => `<div class="vue-corps" data-partie="${c}"></div>`).join('') + '</div>';
+    document.body.appendChild(vue);
+    vue.inert = true;
+    const cadre = vue.querySelector('.vue-cadre'), titre = vue.querySelector('.vue-titre'), meta = vue.querySelector('.vue-meta');
+    const corps = (c) => vue.querySelector(`.vue-corps[data-partie="${c}"]`);
+
+    // la boule elle-même : une cible qui ramène Williams au centre (le dessin est dans le canvas, dessous)
+    const boule = document.createElement('button'); boule.id = 'boule'; boule.type = 'button';
+    boule.setAttribute('aria-label', 'Revenir à Williams'); boule.hidden = true;
+    document.body.appendChild(boule);
+
+    const voile = document.createElement('div'); voile.id = 'voile'; voile.hidden = true; document.body.appendChild(voile);
+    const notice = document.createElement('div');
+    notice.className = 'pilotage-notice verre'; notice.setAttribute('role', 'status'); notice.setAttribute('aria-live', 'polite');
+    document.body.appendChild(notice);
+
+    // ---------- géométrie ----------
+    // ordinateur : la colonne de gauche porte la boule et la navigation, la bande du haut les notifications ;
+    // téléphone : la rangée du haut porte la boule et les onglets, le panneau prend tout l'écran dessous
+    function rectCible() {
+      const W = innerWidth, H = innerHeight;
+      if (large()) return { x: COLONNE, y: BANDE, w: W - COLONNE - MARGE, h: H - BANDE - MARGE, r: 28 };
+      return { x: MARGE_TEL, y: RANGEE_TEL, w: W - 2 * MARGE_TEL, h: H - RANGEE_TEL - MARGE_TEL, r: 24 };
+    }
+    let cible = rectCible();
+    function poserVue() {
+      cible = rectCible();
+      Object.assign(vue.style, { left: px(cible.x), top: px(cible.y), width: px(cible.w), height: px(cible.h), borderRadius: px(cible.r) });
+      rail.dataset.forme = large() ? 'colonne' : 'rangee';
+      boule.dataset.forme = rail.dataset.forme;
+    }
+    poserVue();
+    const dockRepos = () => ({ x: innerWidth / 2 - DOCK.l / 2, y: innerHeight - (large() ? 46 : 38) - DOCK.h, w: DOCK.l, h: DOCK.h });
+
+    // ---------- état ----------
+    let partie = null, statutConv = 'repos', fermeture = false;
+    const reglage = {};
+    const TEXTES_DOCK = { repos: 'Écrire à Williams', reflechit: 'Williams réfléchit', nouveau: 'Williams a répondu' };
+    function majDock() {
+      libelle.textContent = TEXTES_DOCK[statutConv];
+      texte.setAttribute('aria-expanded', String(partie === 'discussion'));
+      const signal = partie === 'discussion' ? 'repos' : statutConv;
+      pastilles[0].dataset.signal = signal; onglets[0].dataset.signal = signal;
+      for (const o of onglets) o.setAttribute('aria-current', o.dataset.partie === partie ? 'page' : 'false');
+    }
+
+    // ---------- couronne : les pastilles sortent de derrière le dock et s'étirent dans leur course ----------
+    let animsC = [];
+    const estOuverte = () => couronne.dataset.ouverte === 'true';
+    function ouvrirCouronne(oui) {
+      if (oui === estOuverte()) return;
+      const depart = pastilles.map((p) => { const cs = getComputedStyle(p); return [cs.transform, cs.opacity]; });
+      animsC.forEach((a) => a.cancel()); animsC = [];
+      couronne.dataset.ouverte = String(oui); couronne.inert = !oui;
+      rond.setAttribute('aria-expanded', String(oui));
+      if (reduit.matches) {
+        animsC = pastilles.map((p) => p.animate({ opacity: oui ? [0, 1] : [1, 0], visibility: ['visible', 'visible'] }, { duration: 220, fill: 'backwards' }));
+        return;
+      }
+      pastilles.forEach((p, i) => {
+        const [x, y] = POSITIONS[i], [tr, op] = depart[i], vu = 'visible';
+        const images = oui
+          ? [{ transform: tr, opacity: op, visibility: vu },
+            { transform: `translate(${x * 0.55}px, ${y * 0.6}px) scale(.86, 1.1)`, opacity: 1, offset: 0.4, visibility: vu },
+            { transform: `translate(${x}px, ${y}px) scale(1.04, .97)`, offset: 0.76, visibility: vu },
+            { transform: `translate(${x}px, ${y}px)`, visibility: vu }]
+          : [{ transform: tr, opacity: op, visibility: vu },
+            { transform: `translate(${x * 0.45}px, ${y * 0.5}px) scale(.88, 1.08)`, opacity: 1, offset: 0.5, visibility: vu },
+            { transform: 'translate(0px, 0px) scale(.3)', opacity: 0, visibility: vu }];
+        const centre = i === 2 || i === 3;   // les deux du milieu partent les premières et rentrent les dernières
+        animsC.push(p.animate(images, oui
+          ? { duration: 460, delay: centre ? 0 : 40 + 20 * Math.abs(i - 2.5), easing: 'cubic-bezier(.3,1.2,.5,1)', fill: 'backwards' }
+          : { duration: 280, delay: centre ? 40 : 0, easing: 'cubic-bezier(.45,-0.2,.75,0)', fill: 'backwards' }));
+      });
+    }
+
+    // ---------- panneau : il prend la place que Williams libère ----------
+    // Le rendu de Williams appelle pousser() à chaque image avec le bord de sa silhouette : le panneau glisse juste
+    // assez pour ne jamais la toucher, et paraît à mesure que la place se libère. Seuls transform et opacity changent.
+    let derniere = { dx: -1, dy: -1, o: -1, r: -1 };
+    function pousser(b) {
+      if (!partie && !fermeture) return;
+      if (reduit.matches) return;   // mouvement réduit : fondus seulement (voir afficher et fermer)
+      const ordi = large();
+      const dx = ordi ? Math.max(0, b.droite + 20 - cible.x) : 0;
+      const dy = ordi ? 0 : Math.max(0, b.bas + 12 - cible.y);
+      const part = ordi ? dx / cible.w : dy / cible.h;   // part du panneau encore repoussée
+      const o = 1 - lisse(0.04, 0.32, part);
+      // la navigation paraît quand la boule est presque posée, une pastille après l'autre
+      const r = lisse(0.72, 1, b.avancement);
+      if (Math.abs(dx - derniere.dx) > 0.05 || Math.abs(dy - derniere.dy) > 0.05) vue.style.transform = dx || dy ? `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)` : '';
+      if (Math.abs(o - derniere.o) > 0.002) vue.style.opacity = o.toFixed(3);
+      if (Math.abs(r - derniere.r) > 0.002) rail.style.opacity = lisse(0, 0.3, r).toFixed(3);   // le verre de la navigation précède ses pastilles
+      if (Math.abs(r - derniere.r) > 0.002) onglets.forEach((g, i) => {
+        const k = lisse(i * 0.07, 0.58 + i * 0.07, r);
+        g.style.opacity = k.toFixed(3);
+        g.style.transform = k < 1 ? (ordi ? `translate3d(${(-14 * (1 - k)).toFixed(1)}px, 0, 0)` : `translate3d(0, ${(-10 * (1 - k)).toFixed(1)}px, 0)`) : '';
+      });
+      derniere = { dx, dy, o, r };
+      if (fermeture && o <= 0.02 && basEl.dataset.retour) delete basEl.dataset.retour;
+      if (fermeture && (o <= 0.001 || b.avancement <= 0.001)) terminerFermeture();
+    }
+    const placerBoule = (cx, cy, r, visible) => {
+      boule.hidden = !visible || !partie;
+      if (boule.hidden) return;
+      boule.style.transform = `translate3d(${(cx - r).toFixed(1)}px, ${(cy - r).toFixed(1)}px, 0)`;
+      if (boule.dataset.r !== String(Math.round(r))) { boule.dataset.r = String(Math.round(r)); boule.style.width = boule.style.height = px(2 * Math.round(r)); }
+    };
+
+    function afficher(c) {
+      if (partie === c && !fermeture) { fermer(true); return; }   // l'onglet actif ramène Williams au centre
+      const deja = !!partie && !fermeture;
+      fermeture = false;
+      partie = c;
+      if (c === 'discussion' && statutConv === 'nouveau') statutConv = 'repos';
+      for (const el of vue.querySelectorAll('.vue-corps')) el.classList.toggle('actif', el.dataset.partie === c);
+      vue.dataset.partie = c;
+      titre.textContent = PARTIES[c].nom; meta.textContent = META[c] ? META[c]() : '';
+      majDock();
+      ouvrirCouronne(false);
+      basEl.dataset.masque = 'true'; basEl.inert = true; delete basEl.dataset.retour;
+      rail.inert = false; rail.dataset.visible = 'true';
+      if (deja) {
+        // panneau déjà ouvert : seul le contenu change
+        if (!reduit.matches) corps(c).animate({ opacity: [0, 1], transform: ['translate3d(0, 8px, 0)', 'none'] }, { duration: 260, easing: 'cubic-bezier(.3,1.25,.5,1)' });
+      } else {
+        poserVue();
+        vue.dataset.etat = 'ouvert'; vue.inert = false;
+        derniere = { dx: -1, dy: -1, o: -1, r: -1 };
+        if (reduit.matches) {
+          vue.style.transform = ''; vue.style.opacity = '1'; rail.style.opacity = '1';
+          onglets.forEach((g) => { g.style.opacity = '1'; g.style.transform = ''; });
+          vue.animate({ opacity: [0, 1] }, { duration: 240, easing: 'linear' });
+          rail.animate({ opacity: [0, 1] }, { duration: 240, easing: 'linear' });
+        } else {
+          // la première image vient de la boucle de rendu : en attendant, le panneau reste invisible
+          vue.style.opacity = '0'; vue.style.transform = large() ? 'translate3d(100vw, 0, 0)' : 'translate3d(0, 100vh, 0)';
+          onglets.forEach((g) => { g.style.opacity = '0'; }); rail.style.opacity = '0';
+        }
+      }
+      const champ = corps(c).querySelector('[data-focus]');
+      if (champ && finePointe.matches) champ.focus({ preventScroll: true }); else titre.focus({ preventScroll: true });
+    }
+    function fermer(focaliser) {
+      if (!partie) return;
+      const avaitFocus = vue.contains(document.activeElement) || rail.contains(document.activeElement) || document.activeElement === boule;
+      partie = null; fermeture = true;
+      majDock();
+      vue.inert = true; rail.inert = true; boule.hidden = true;
+      // le dock reste transparent (mais atteignable au clavier) tant que le panneau n'a pas presque disparu :
+      // les deux ne se croisent jamais à l'écran
+      delete basEl.dataset.masque; basEl.inert = false; basEl.dataset.retour = 'true';
+      if (reduit.matches) {
+        const a = vue.animate({ opacity: [1, 0] }, { duration: 240, easing: 'linear', fill: 'forwards' });
+        rail.animate({ opacity: [1, 0] }, { duration: 240, easing: 'linear' });
+        a.onfinish = () => { a.cancel(); terminerFermeture(); };
+      }
+      ouvrirCouronne(false);
+      if (focaliser || avaitFocus) texte.focus({ preventScroll: true });
+    }
+    function terminerFermeture() {
+      if (!fermeture) return;
+      fermeture = false; delete basEl.dataset.retour;
+      vue.dataset.etat = 'ferme'; vue.style.transform = ''; vue.style.opacity = ''; rail.style.opacity = '';
+      delete rail.dataset.visible;
+      onglets.forEach((g) => { g.style.opacity = ''; g.style.transform = ''; });
+    }
+
+    // ---------- commandes ----------
+    rond.addEventListener('click', () => { ouvrirCouronne(!estOuverte()); if (estOuverte()) pastilles[0].focus({ preventScroll: true }); });
+    texte.addEventListener('click', () => afficher('discussion'));
+    for (const p of pastilles) p.addEventListener('click', () => afficher(p.dataset.partie));
+    for (const o of onglets) o.addEventListener('click', () => afficher(o.dataset.partie));
+    vue.querySelector('.vue-fermer').addEventListener('click', () => fermer(true));
+    boule.addEventListener('click', () => fermer(true));
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Escape') return;
+      if (estOuverte()) { ouvrirCouronne(false); rond.focus({ preventScroll: true }); } else if (partie) fermer(true);
+    });
+    // flèches : d'une pastille à l'autre, d'un onglet à l'autre
+    const flecher = (liste) => (ev) => {
+      const i = liste.indexOf(document.activeElement), d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[ev.key];
+      if (i < 0 || !d) return;
+      ev.preventDefault(); liste[(i + d + liste.length) % liste.length].focus();
+    };
+    couronne.addEventListener('keydown', flecher(pastilles));
+    rail.addEventListener('keydown', flecher(onglets));
+    // un toucher ailleurs referme la couronne
+    document.addEventListener('pointerdown', (ev) => { if (estOuverte() && !basEl.contains(ev.target)) ouvrirCouronne(false); });
+    // geste : glisser l'en-tête du panneau vers le bas ramène Williams
+    let glisse = null;
+    const tete = vue.querySelector('.vue-tete');
+    tete.addEventListener('pointerdown', (ev) => { if (!ev.target.closest('button')) glisse = ev.clientY; });
+    addEventListener('pointerup', (ev) => { if (glisse !== null && ev.clientY - glisse > 64) fermer(false); glisse = null; });
+    addEventListener('resize', () => { poserVue(); });
+
+    // ---------- confirmation sur place : un premier appui arme le bouton, le second confirme ----------
+    // (pas de boîte de dialogue du navigateur : elle couvrirait la page et casserait le fil)
+    function confirmer(b, texteRetour, question) {
+      if (b.dataset.arme === 'true') { delete b.dataset.arme; b.textContent = b.dataset.libelle; return true; }
+      b.dataset.libelle = b.textContent; b.dataset.arme = 'true'; b.textContent = 'Confirmer';
+      if (texteRetour) texteRetour.textContent = question + ' Appuyez de nouveau sur Confirmer.';
+      setTimeout(() => { if (b.dataset.arme === 'true') { delete b.dataset.arme; b.textContent = b.dataset.libelle; } }, 4000);
+      return false;
+    }
+
+    // ---------- Agents ----------
+    let enCours = null, rechercheAgents = '';
+    const META = {
+      agents: () => `${AGENTS.length} agents, ${AGENTS.filter((a) => a.etat === 'occupe').length} en cours`,
+      medias: () => `${SOURCE.media().length} éléments`,
+      poste: () => 'Simulation, aucune commande réelle',
+      appareils: () => `${SOURCE.poste().appareils.length} appareil${SOURCE.poste().appareils.length > 1 ? 's' : ''}`,
+    };
+    corps('agents').innerHTML = `<div class="grille grille-agents">
+      <section class="bloc bloc-large"><div class="entete-bloc"><p class="resume" data-agents-resume></p>
+        <label class="recherche">${svg(I.recherche)}<input type="search" data-agents-recherche placeholder="Rechercher un agent ou un sujet" aria-label="Rechercher un agent ou un sujet"></label></div>
+        <div class="filtres" role="group" aria-label="Filtrer les échanges" data-agents-filtres></div>
+        <ul class="cartes" data-agents-liste></ul></section>
+      <section class="bloc"><h3>Sujets récents</h3><ul class="liste" data-agents-sujets></ul></section>
+      <section class="bloc"><h3>Autres espaces</h3><ul class="liste">
+        ${ligne(I.espace, 'Moi', sous('Messages envoyés, 4 cette semaine'), `<button type="button" class="bouton" data-agent-filtre="tout">Ouvrir</button>`)}
+        ${ligne(I.poste, 'Poste de suivi', sous('Au repos, dernière activité à 09:18'), `<button type="button" class="bouton" data-ouvrir="poste">Ouvrir</button>`)}
+        ${ligne(I.discussion, 'Sessions', sous('Échange général, 12 messages'), `<button type="button" class="bouton" data-agent-filtre="tout">Ouvrir</button>`)}
+      </ul></section></div>`;
+    const champAgents = corps('agents').querySelector('[data-agents-recherche]');
+    function dessinerAgents() {
+      const q = sansAccents(rechercheAgents.trim());
+      const occupes = AGENTS.filter((a) => a.etat === 'occupe').length;
+      const nonLus = AGENTS.reduce((n, a) => n + a.nonLus, 0);
+      corps('agents').querySelector('[data-agents-resume]').textContent = `${AGENTS.length} agents, ${occupes} en cours, ${nonLus} message${nonLus > 1 ? 's' : ''} non lu${nonLus > 1 ? 's' : ''}.`;
+      corps('agents').querySelector('[data-agents-filtres]').innerHTML = '<button type="button" data-agent-filtre="tout">Tout voir</button>' +
+        AGENTS.map((a) => `<button type="button" data-agent-filtre="${a.id}"${a.nonLus ? ` aria-label="${a.nom}, ${a.nonLus} non lus"` : ''}>${a.nom}${a.nonLus ? `<span class="compte">${a.nonLus}</span>` : ''}</button>`).join('');
+      const visibles = AGENTS.filter((a) => !q || sansAccents(`${a.nom} ${a.sujet} ${a.activite}`).includes(q));
+      corps('agents').querySelector('[data-agents-liste]').innerHTML = visibles.length ? visibles.map((a) => `<li class="carte-agent" data-agent="${a.id}">
+          <span class="puce">${svg(a.icone)}</span>
+          <span class="carte-texte"><span class="carte-ligne"><strong>${a.nom}</strong><span class="etat" data-etat="${a.etat}">${ETATS[a.etat]}</span>${a.nonLus ? `<span class="non-lus">${a.nonLus} non lu${a.nonLus > 1 ? 's' : ''}</span>` : ''}</span>
+            <span class="sous">Dernière action${f}: ${a.activite}</span><span class="sous">Sujet${f}: ${a.sujet}</span></span>
+          <button type="button" class="bouton" data-agent-filtre="${a.id}" aria-label="Ouvrir l’échange avec ${a.nom}">Ouvrir l’échange</button></li>`).join('')
+        : '<li class="vide">Aucun agent ne correspond à cette recherche.</li>';
+      const sujets = SOURCE.tousLesMessages().filter((m) => m.agent !== 'vous' && AGENTS.some((a) => a.id === m.agent))
+        .reduce((acc, m) => { if (!acc.some((x) => x.sujet === m.sujet)) acc.push(m); return acc; }, [])
+        .filter((m) => !q || sansAccents(`${m.sujet} ${m.agent}`).includes(q)).slice(0, 6);
+      corps('agents').querySelector('[data-agents-sujets]').innerHTML = sujets.length ? sujets.map((m) => {
+        const a = AGENTS.find((x) => x.id === m.agent);
+        return ligne(I.sujet, echapper(m.sujet), sous(`${a.nom}, ${m.jour.toLocaleLowerCase('fr')} à ${m.heure}`), `<button type="button" class="bouton" data-agent-filtre="${a.id}" data-sujet="${echapper(m.sujet)}">Reprendre</button>`);
+      }).join('') : '<li class="vide">Aucun sujet ne correspond.</li>';
+      if (partie === 'agents') meta.textContent = META.agents();
+    }
+    champAgents.addEventListener('input', () => { rechercheAgents = champAgents.value; dessinerAgents(); });
+    corps('agents').addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-agent-filtre], [data-ouvrir]');
+      if (!b) return;
+      if (b.dataset.ouvrir) { afficher(b.dataset.ouvrir); return; }
+      global.Conversation?.selectionner(b.dataset.agentFiltre, b.dataset.sujet || 'tout');
+      afficher('discussion');
+    });
+    dessinerAgents();
+    setTimeout(() => { const a = AGENTS[2]; if (a.etat === 'occupe' && enCours !== a.nom) { a.etat = 'termine'; a.activite = 'À l’instant, correction vérifiée'; dessinerAgents(); } }, 9000);
+    // appelée par la discussion : nom = agent consulté, null = consultation finie
+    function etape(nom) {
+      const fini = AGENTS.find((a) => a.nom === enCours);
+      if (fini) {
+        fini.etat = 'termine'; fini.activite = 'À l’instant, consulté pour votre message';
+        SOURCE.changement('agent', { id: fini.id, etat: fini.etat, activite: fini.activite });
+        global.Williams?.surprendre?.();
+      }
+      enCours = nom;
+      const a = AGENTS.find((x) => x.nom === nom);
+      if (a) { a.etat = 'occupe'; a.activite = 'En cours, lit votre message'; SOURCE.changement('agent', { id: a.id, etat: a.etat, activite: a.activite }); }
+      dessinerAgents();
+    }
+    function agent(nom, etat, activite) {
+      const a = AGENTS.find((x) => x.id === nom || x.nom === nom);
+      if (!a) return false;
+      a.etat = ETATS[etat] ? etat : 'repos';
+      a.activite = activite || (a.etat === 'termine' ? 'À l’instant, travail terminé' : 'À l’instant, activité simulée');
+      SOURCE.changement('agent', { id: a.id, etat: a.etat, activite: a.activite });
+      dessinerAgents();
+      global.Williams?.regarder(corps('agents').querySelector(`[data-agent="${a.id}"]`) || corps('agents'));
+      if (etat === 'termine') global.Williams?.surprendre?.();
+      return true;
+    }
+
+    // ---------- Médias : galerie en grille, filtres par type, visionneuse ----------
+    const TYPES = ['Tout', 'Images', 'Vidéos', 'PDF', 'HTML', 'Audio', 'Documents'];
+    let typeMedia = 'Tout', rechercheMedia = '', mediaChoisi = 0, vueMedia = 'galerie';
+    corps('medias').innerHTML = `<div class="grille grille-medias" data-vue-media="galerie">
+      <section class="bloc galerie"><div class="entete-bloc"><div class="filtres" role="group" aria-label="Type de média" data-media-types></div>
+        <label class="recherche">${svg(I.recherche)}<input type="search" data-media-recherche placeholder="Rechercher un média" aria-label="Rechercher un média"></label></div>
+        <div class="tuiles" data-tuiles></div></section>
+      <section class="bloc visionneuse" aria-label="Visionneuse" data-visionneuse></section></div>`;
+    const grilleMedia = corps('medias').querySelector('.grille-medias');
+    function dessinerMedias() {
+      const medias = SOURCE.media();
+      const q = sansAccents(rechercheMedia.trim());
+      corps('medias').querySelector('[data-media-types]').innerHTML = TYPES.map((t) => {
+        const n = medias.filter((m) => t === 'Tout' || GENRE(m) === t).length;
+        return `<button type="button" data-media-type="${t}" aria-pressed="${t === typeMedia}">${t}<span class="compte">${n}</span></button>`;
+      }).join('');
+      const montres = medias.map((m, i) => [m, i]).filter(([m]) => (typeMedia === 'Tout' || GENRE(m) === typeMedia) && (!q || sansAccents(`${m.piece.nom} ${m.texte}`).includes(q)));
+      corps('medias').querySelector('[data-tuiles]').innerHTML = montres.length ? montres.map(([m, i]) => {
+        const [a, b] = TEINTES[GENRE(m)];
+        return `<button type="button" class="tuile" data-media="${i}" aria-pressed="${i === mediaChoisi}">
+          <span class="vignette" style="background:linear-gradient(135deg, ${a}, ${b})">${svg(ICONE_TYPE(m), 28)}</span>
+          <span class="tuile-nom">${echapper(m.piece.nom)}</span><span class="sous">${GENRE(m) === 'Documents' ? m.piece.type : GENRE(m)}, ${m.piece.taille}, ${m.jour.toLocaleLowerCase('fr')}</span></button>`;
+      }).join('') : '<p class="vide">Aucun média dans cette catégorie.</p>';
+      dessinerVisionneuse();
+    }
+    let zoomMedia = 1, lectureMedia = false;
+    function dessinerVisionneuse() {
+      const medias = SOURCE.media(), m = medias[mediaChoisi];
+      const v = corps('medias').querySelector('[data-visionneuse]');
+      if (!m) { v.innerHTML = '<p class="vide">Choisissez un média.</p>'; return; }
+      const [a, b] = TEINTES[GENRE(m)];
+      const note = m.type === 'audio' ? (lectureMedia ? 'Lecture simulée, sans fichier sonore.' : 'Lecteur audio de démonstration.')
+        : m.type === 'image' ? 'Image de démonstration, zoom et navigation simulés.' : m.type === 'video' ? 'Vidéo de démonstration.'
+        : m.piece.type === 'HTML' ? 'Aperçu isolé, sans contenu local ni accès réseau.' : 'Aperçu du document de démonstration.';
+      v.innerHTML = `<button type="button" class="bouton bouton-retour" data-media-action="galerie">${svg(I.retour)}<span>Retour à la galerie</span></button>
+        <div class="apercu-media" style="background:linear-gradient(135deg, ${a}, ${b})"><span style="transform:scale(${zoomMedia})">${svg(ICONE_TYPE(m), 56)}</span></div>
+        <h3 class="media-titre">${echapper(m.piece.nom)}</h3>
+        <dl class="infos"><dt>Type</dt><dd>${m.piece.type}</dd><dt>Taille</dt><dd>${m.piece.taille}</dd><dt>Reçu</dt><dd>${m.jour}, ${m.heure}</dd><dt>Message</dt><dd>${echapper(m.texte)}</dd></dl>
+        <p class="note">${note}</p>
+        ${m.type === 'image' ? `<label class="curseur"><span class="curseur-nom">Zoom</span><input type="range" min="1" max="3" step="0.5" value="${zoomMedia}" data-media-zoom aria-label="Zoom de la visionneuse"><output>${String(zoomMedia).replace('.', ',')}${f}×</output></label>` : ''}
+        <div class="commandes">
+          <button type="button" class="commande" data-media-action="precedent">${svg(I.retour)}<span>Précédent</span></button>
+          <button type="button" class="commande" data-media-action="suivant"><span>Suivant</span>${svg('<path d="m9 18 6-6-6-6"/>')}</button>
+          ${m.type === 'audio' ? `<button type="button" class="commande" data-media-action="lire">${lectureMedia ? 'Pause' : 'Lire'}</button>` : ''}
+          <button type="button" class="commande" data-media-action="recuperer">Récupérer</button>
+          <button type="button" class="commande" data-media-action="partager">Partager ou enregistrer</button>
+          <button type="button" class="commande" data-media-action="message">Voir le message</button>
+        </div><p class="retour" role="status" aria-live="polite"></p>`;
+    }
+    corps('medias').addEventListener('click', (ev) => {
+      const t = ev.target.closest('[data-media-type]');
+      if (t) { typeMedia = t.dataset.mediaType; dessinerMedias(); return; }
+      const tuile = ev.target.closest('[data-media]');
+      if (tuile) { mediaChoisi = Number(tuile.dataset.media); zoomMedia = 1; lectureMedia = false; vueMedia = 'visionneuse'; grilleMedia.dataset.vueMedia = vueMedia; dessinerMedias(); return; }
+      const b = ev.target.closest('[data-media-action]');
+      if (!b) return;
+      const n = SOURCE.media().length, retour = () => corps('medias').querySelector('[data-visionneuse] .retour');
+      const action = b.dataset.mediaAction;
+      if (action === 'galerie') { vueMedia = 'galerie'; grilleMedia.dataset.vueMedia = vueMedia; return; }
+      if (action === 'precedent' || action === 'suivant') { mediaChoisi = (mediaChoisi + (action === 'suivant' ? 1 : -1) + n) % n; zoomMedia = 1; lectureMedia = false; dessinerMedias(); return; }
+      if (action === 'lire') { lectureMedia = !lectureMedia; dessinerVisionneuse(); return; }
+      if (action === 'recuperer') retour().textContent = 'Pièce disponible dans la simulation. Aucune récupération réseau.';
+      if (action === 'partager') retour().textContent = 'Partage et enregistrement restent simulés.';
+      if (action === 'message') { const m = SOURCE.media()[mediaChoisi]; afficher('discussion'); setTimeout(() => global.Conversation?.allerAu?.(m.id), 60); }
+    });
+    corps('medias').addEventListener('input', (ev) => {
+      if (ev.target.matches('[data-media-recherche]')) { rechercheMedia = ev.target.value; dessinerMedias(); }
+      if (ev.target.matches('[data-media-zoom]')) { zoomMedia = Number(ev.target.value); ev.target.nextElementSibling.textContent = String(zoomMedia).replace('.', ',') + f + '×'; corps('medias').querySelector('.apercu-media span').style.transform = `scale(${zoomMedia})`; }
+    });
+    dessinerMedias();
+
+    // ---------- Appareils : liste, appairage, révocation ----------
+    let codeAppairage = '482 913';
+    // autorisations de chaque appareil relié et journal des liaisons : simulés, rien ne part vers un appareil
+    const DROITS = [['discussion', 'Voir et écrire dans la discussion'], ['notifications', 'Recevoir les notifications'], ['pilotage', 'Piloter Williams']];
+    const droits = {};
+    const journal = [['Aujourd’hui', 'Cet appareil a été relié.'], ['Hier', 'Téléphone de démonstration relié.'], ['Lundi', 'Tablette de démonstration reliée.']];
+    const droitsDe = (id) => (droits[id] ||= new Set(['discussion', 'notifications']));
+    function dessinerAppareils() {
+      const appareils = SOURCE.poste().appareils, autres = appareils.filter((a) => !a.actuel);
+      corps('appareils').innerHTML = `<div class="grille grille-3">
+        <section class="bloc"><h3>Appareils reliés</h3><ul class="liste">${appareils.map((a) => ligne(a.actuel ? I.ordinateur : I.appareil, a.nom,
+          sous(`${a.actuel ? 'Cet appareil, ' : ''}relié ${a.date.toLocaleLowerCase('fr')}, ${a.actuel ? 'en ligne' : a.vu || 'vu à l’instant'}`),
+          a.actuel ? '<span class="etat" data-etat="termine">Actif</span>' : `<button type="button" class="bouton" data-appareil="revoquer" data-cible="${a.id}">Révoquer</button>`)).join('')}</ul>
+          <p class="note">La révocation coupe l’accès de l’appareil à Williams. Ici, elle reste simulée.</p></section>
+        <section class="bloc"><h3>Appairer un appareil</h3>
+          <ol class="etapes"><li>Ouvrez Williams sur l’autre appareil.</li><li>Choisissez Appairer, puis saisissez ce code.</li><li>Confirmez ici quand l’appareil paraît.</li></ol>
+          <p class="code-appairage" aria-label="Code d’appairage ${codeAppairage}">${codeAppairage}</p>
+          <div class="commandes"><button type="button" class="commande" data-appareil="code">Nouveau code</button><button type="button" class="commande" data-appareil="appairer">${svg(I.lien)}<span>Simuler l’appairage</span></button></div>
+          <p class="retour" role="status" aria-live="polite"></p></section>
+        <section class="bloc"><h3>Autorisations</h3>
+          ${autres.map((a) => `<fieldset class="droits"><legend>${a.nom}</legend>${DROITS.map(([k, t]) => `<label class="case"><input type="checkbox" data-droit="${k}" data-cible="${a.id}"${droitsDe(a.id).has(k) ? ' checked' : ''}><span>${t}</span></label>`).join('')}</fieldset>`).join('') || '<p class="note">Aucun autre appareil relié.</p>'}
+          <h3>Journal des liaisons</h3><ul class="liste">${journal.slice(0, 5).map(([q, t]) => ligne(I.lien, t, sous(q))).join('')}</ul></section></div>`;
+      if (partie === 'appareils') meta.textContent = META.appareils();
+    }
+    dessinerAppareils();
+    corps('appareils').addEventListener('change', (ev) => {
+      const c = ev.target.closest('[data-droit]'); if (!c) return;
+      const d = droitsDe(c.dataset.cible); if (c.checked) d.add(c.dataset.droit); else d.delete(c.dataset.droit);
+      const r = corps('appareils').querySelector('.retour'); if (r) r.textContent = 'Autorisation modifiée dans la simulation.';
+    });
+    corps('appareils').addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-appareil]');
+      if (!b) return;
+      const action = b.dataset.appareil;
+      let message = '';
+      if (action === 'code') { codeAppairage = `${100 + Math.floor(Math.random() * 900)} ${100 + Math.floor(Math.random() * 900)}`; message = 'Nouveau code de démonstration, valable dix minutes.'; }
+      else if (action === 'appairer') { SOURCE.changement('appareil', { action: 'ajouter' }); message = 'Appareil de démonstration ajouté, aucun code n’a été envoyé.'; journal.unshift(['À l’instant', 'Appareil simulé relié.']); }
+      else if (action === 'revoquer') {
+        if (!confirmer(b, b.closest('.bloc').querySelector('.note'), 'Révoquer cet appareil ?')) return;
+        const nom = SOURCE.poste().appareils.find((x) => x.id === b.dataset.cible)?.nom || 'Appareil';
+        SOURCE.changement('appareil', { action: 'oublier', id: b.dataset.cible }); message = 'Appareil révoqué dans la simulation.';
+        journal.unshift(['À l’instant', `${nom} révoqué.`]);
+      }
+      dessinerAppareils();
+      const r = corps('appareils').querySelector('.retour'); if (r) r.textContent = message;
+    });
+
+    // ---------- Poste : tout est simulé, rien ne part vers l'ordinateur ----------
+    const P = SOURCE.poste();
+    corps('poste').innerHTML = `<div class="grille grille-poste">
+      <section class="bloc carte"><h3>Système</h3><ul class="liste">
+        ${ligne(I.batterie, 'Batterie', jauge(P.systeme.batterie), `<span class="valeur">${P.systeme.batterie}${f}%</span>`)}
+        ${ligne(I.reseau, 'Réseau', sous('Wi-Fi, signal fort'), `<span class="valeur">${P.systeme.reseau}</span>`)}
+        ${ligne(I.memoire, 'Mémoire', jauge(P.systeme.memoire), '<span class="valeur">9,4 / 16 Go</span>')}
+        ${ligne(I.activite, 'Processeur', jauge(P.systeme.processeur), `<span class="valeur">${P.systeme.processeur}${f}%</span>`)}
+        ${ligne(I.disque, 'Stockage', jauge(P.systeme.stockage), `<span class="valeur">${P.systeme.stockage}${f}%</span>`)}
+      </ul><p class="note">Allumé depuis ${P.systeme.uptime}.</p></section>
+      <section class="bloc carte"><h3>Onglets du navigateur</h3><ul class="liste" data-poste-onglets></ul><p class="retour" role="status" aria-live="polite"></p></section>
+      <section class="bloc carte"><h3>Applications</h3><ul class="liste" data-poste-apps></ul><p class="retour" role="status" aria-live="polite"></p></section>
+      <section class="bloc carte"><h3>Commandes</h3><div class="commandes">
+        <button type="button" class="commande" data-commande="verrou">${svg(I.verrou)}<span>Verrouiller</span></button>
+        <button type="button" class="commande" data-commande="veille">${svg(I.veille)}<span>Mettre en veille</span></button></div>
+        <label class="curseur"><span class="curseur-nom">${svg(I.volume)}Volume</span><input type="range" min="0" max="100" value="${P.commandes.volume}" data-curseur="volume"><output>${P.commandes.volume}${f}%</output></label>
+        <label class="curseur"><span class="curseur-nom">${svg(I.luminosite)}Luminosité</span><input type="range" min="30" max="100" value="${P.commandes.luminosite}" data-curseur="luminosite"><output>${P.commandes.luminosite}${f}%</output></label>
+        <p class="retour" role="status" aria-live="polite"></p></section>
+      <section class="bloc carte"><h3>Fichiers récents</h3><ul class="liste">${P.fichiers.map((x, i) =>
+        ligne(x.type === 'Tableur' ? I.tableur : x.type === 'Image' ? I.galerie : I.fichier, x.nom, sous(`${x.type}, ${/^\d/.test(x.date) ? 'à ' + x.date : x.date.toLocaleLowerCase('fr')}`), `<button type="button" class="bouton" data-poste="fichier" data-cible="${i}">Ouvrir</button>`)).join('')}</ul>
+        <p class="retour" role="status" aria-live="polite"></p></section>
+      <section class="bloc carte"><h3>Activité</h3>
+        <div class="mini-courbe" role="img" aria-label="Activité simulée sur la journée">${SOURCE.historique().jour.map((n) => `<i style="height:${n * 2}px"></i>`).join('')}</div>
+        <ul class="liste">${SOURCE.historique().applications.map((a, i) => ligne(I.fenetre, a, sous('Temps simulé sur 7 jours'), `<span class="valeur">${['1 h 24', '52 min', '18 min'][i]}</span>`)).join('')}</ul>
+        <div class="commandes"><button type="button" class="commande" data-poste="periode">Voir 7 jours</button><button type="button" class="commande" data-poste="export">Exporter le relevé</button></div>
+        <p class="retour" role="status" aria-live="polite"></p></section>
+      <section class="bloc carte"><h3>Alertes</h3>
+        ${Object.entries(P.seuils).map(([nom, v]) => `<label class="curseur"><span class="curseur-nom">${{ memoire: 'Mémoire' }[nom] || nom[0].toLocaleUpperCase('fr') + nom.slice(1)}</span><input type="range" min="50" max="100" value="${v}" data-seuil="${nom}"><output>${v}${f}%</output></label>`).join('')}
+        <div class="commandes"><button type="button" class="commande" data-poste="alertes" aria-pressed="true">${svg(I.alerte)}<span>Alertes actives</span></button><button type="button" class="commande" data-poste="suspension">Suspendre 1 h</button></div>
+        <p class="retour" role="status" aria-live="polite"></p></section>
+      <section class="bloc carte"><h3>Traitements et calendrier</h3><ul class="liste" data-poste-file></ul>
+        <ul class="liste">${P.calendrier.map((x) => ligne(I.calendrier, x, '')).join('')}</ul><p class="retour" role="status" aria-live="polite"></p></section>
+      <section class="bloc carte"><h3>Entretien</h3><p class="resume" data-poste-entretien></p>
+        <div class="commandes"><button type="button" class="commande" data-poste="corbeille">${svg(I.corbeille)}<span>Vider la corbeille</span></button>
+        <button type="button" class="commande" data-poste="temporaires">Nettoyer les temporaires</button></div>
+        <p class="retour" role="status" aria-live="polite"></p></section></div>`;
+    function dessinerPoste() {
+      const p = SOURCE.poste();
+      corps('poste').querySelector('[data-poste-onglets]').innerHTML = p.onglets.length ? p.onglets.map((t, i) =>
+        ligne(I.onglet, t, sous(`Onglet ${i + 1}`), `<button type="button" class="bouton" data-poste="onglet" data-cible="${i}">Fermer</button>`)).join('') : '<li class="vide">Aucun onglet ouvert.</li>';
+      corps('poste').querySelector('[data-poste-apps]').innerHTML = p.applications.map((a, i) =>
+        ligne(I.fenetre, a.nom, sous(`${a.genre === 'processus' ? 'Processus' : 'Application'}, ${a.details.toLocaleLowerCase('fr')}, ${a.etat.toLocaleLowerCase('fr')}`),
+          `<span class="actions-ligne"><button type="button" class="bouton" data-poste="stop" data-cible="${i}">Arrêter</button><button type="button" class="bouton" data-poste="relancer" data-cible="${i}">Relancer</button></span>`)).join('');
+      corps('poste').querySelector('[data-poste-file]').innerHTML = p.file.map((x) =>
+        ligne(I.activite, x.titre, sous(`${x.heure}, ${x.etat.toLocaleLowerCase('fr')}`), `<button type="button" class="bouton" data-poste="file" data-cible="${x.id}">Lancer</button>`)).join('');
+      corps('poste').querySelector('[data-poste-entretien]').textContent = `${p.corbeille} élément${p.corbeille > 1 ? 's' : ''} dans la corbeille, ${p.temporaires} élément${p.temporaires > 1 ? 's' : ''} temporaire${p.temporaires > 1 ? 's' : ''}.`;
+    }
+    dessinerPoste();
+    let finVoile = 0;
+    function voiler(type) {
+      voile.dataset.type = type;
+      voile.innerHTML = type === 'verrou' ? `<div class="voile-contenu">${svg(I.verrou)}<span>Verrouillé</span><span class="sous">Aucune commande réelle</span></div>` : '';
+      voile.hidden = false;
+      clearTimeout(finVoile);
+      voile.getAnimations().forEach((a) => a.cancel());
+      const b = reduit.matches ? 0.05 : 0.2;
+      voile.animate([{ opacity: 0 }, { opacity: 1, offset: b }, { opacity: 1, offset: 1 - b }, { opacity: 0 }], { duration: 1800, easing: 'ease-in-out' });
+      finVoile = setTimeout(() => { voile.hidden = true; }, 1800);
+    }
+    const MESSAGES = { verrou: 'Démonstration' + f + ': l’ordinateur n’a pas été verrouillé.', veille: 'Démonstration' + f + ': l’ordinateur n’a pas été mis en veille.' };
+    corps('poste').addEventListener('click', (ev) => {
+      const c = ev.target.closest('[data-commande]');
+      if (c) { voiler(c.dataset.commande); c.closest('.bloc').querySelector('.retour').textContent = MESSAGES[c.dataset.commande]; return; }
+      const b = ev.target.closest('[data-poste]');
+      if (!b) return;
+      const action = b.dataset.poste, cibleP = b.dataset.cible;
+      const texteRetour = b.closest('.bloc').querySelector('.retour');
+      const p = SOURCE.poste(), app = p.applications[Number(cibleP)];
+      if (action === 'stop' || action === 'corbeille' || action === 'temporaires') {
+        const q = { stop: `Arrêter ${app?.nom || 'cette application'} ?`, corbeille: 'Vider la corbeille de démonstration ?', temporaires: 'Nettoyer les éléments temporaires ?' }[action];
+        if (!confirmer(b, texteRetour, q)) return;
+      }
+      if (action === 'stop' || action === 'relancer') {
+        SOURCE.changement('poste', { cle: 'application', cible: Number(cibleP), valeur: action });
+        texteRetour.textContent = `${app?.nom || 'Application'}${f}: ${action === 'stop' ? 'arrêt' : 'relance'} simulé, aucune commande envoyée.`;
+        dessinerPoste();
+      } else if (action === 'onglet') {
+        texteRetour.textContent = `${p.onglets[Number(cibleP)] || 'Onglet'}${f}: fermeture simulée.`;
+        SOURCE.changement('poste', { cle: 'onglet', cible: Number(cibleP) }); dessinerPoste();
+      } else if (action === 'fichier') {
+        texteRetour.textContent = `${p.fichiers[Number(cibleP)]?.nom}${f}: ouverture simulée.`;
+      } else if (action === 'alertes') {
+        const active = !SOURCE.poste().alertes.actives;
+        SOURCE.changement('poste', { cle: 'alertes', valeur: active });
+        b.setAttribute('aria-pressed', String(active)); b.querySelector('span').textContent = active ? 'Alertes actives' : 'Alertes coupées';
+        texteRetour.textContent = active ? 'Les alertes de démonstration reprennent.' : 'Les alertes de démonstration sont suspendues.';
+      } else if (action === 'suspension') {
+        SOURCE.changement('poste', { cle: 'suspension', valeur: true }); texteRetour.textContent = 'Suspension simulée pendant une heure.';
+      } else if (action === 'periode') {
+        b.textContent = b.textContent.includes('7') ? 'Voir 24 heures' : 'Voir 7 jours';
+        texteRetour.textContent = `Historique simulé${f}: ${SOURCE.historique().semaine.join(', ')} unités.`;
+      } else if (action === 'export') {
+        texteRetour.textContent = 'Relevé de démonstration prêt. Aucun fichier n’a été créé.';
+      } else if (action === 'file') {
+        SOURCE.changement('poste', { cle: 'file', id: cibleP, valeur: 'En cours' }); dessinerPoste();
+        texteRetour.textContent = 'Traitement simulé, aucun travail n’a été lancé.';
+      } else if (action === 'corbeille' || action === 'temporaires') {
+        SOURCE.changement('poste', { cle: action }); dessinerPoste();
+        texteRetour.textContent = 'Nettoyage simulé. Aucun fichier n’a été supprimé.';
+      }
+    });
+    corps('poste').addEventListener('input', (ev) => {
+      const r = ev.target;
+      if (r.dataset.curseur) {
+        r.nextElementSibling.textContent = r.value + f + '%';
+        SOURCE.changement('poste', { cle: r.dataset.curseur, valeur: r.value });
+        // la luminosité n'agit que sur cette page
+        if (r.dataset.curseur === 'luminosite') document.getElementById('ecran').style.filter = r.value < 100 ? `brightness(${r.value / 100})` : '';
+      } else if (r.dataset.seuil) {
+        r.nextElementSibling.textContent = r.value + f + '%';
+        SOURCE.changement('poste', { cle: 'seuil', nom: r.dataset.seuil, valeur: r.value });
+      }
+    });
+
+    majDock();
+    // ---------- notifications : jamais sur un panneau, jamais sur la boule ----------
+    // repos : en haut à droite (ordinateur), en haut au centre (téléphone) ; partie ouverte : dans la bande au-dessus
+    // du panneau (ordinateur), ou à la place des onglets, le temps de la lire (téléphone)
+    let finNotice = 0;
+    function notifier(texteNotice) {
+      const ordi = large();
+      notice.textContent = texteNotice;
+      notice.dataset.place = partie ? (ordi ? 'bande' : 'rangee') : (ordi ? 'coin' : 'haut');
+      notice.style.left = notice.style.right = '';
+      if (partie && ordi) notice.style.left = px(Math.round(cible.x + cible.w / 2));
+      rail.dataset.notice = notice.dataset.place === 'rangee' ? 'true' : 'false';
+      notice.classList.add('visible');
+      pastilles[0].dataset.signal = 'nouveau'; if (partie !== 'discussion') onglets[0].dataset.signal = 'nouveau';
+      global.Williams?.surprendre?.();
+      clearTimeout(finNotice);
+      finNotice = setTimeout(() => { notice.classList.remove('visible'); rail.dataset.notice = 'false'; }, 4200);
+    }
+    refracter(document.body);
+
+    // préchauffage : la première peinture d'un panneau (cartes de bord de son verre, contenu de chaque partie) coûte
+    // plusieurs images. On la paie une fois, à l'arrêt après l'entrée, sous un panneau transparent à 1 % et inerte ;
+    // une partie ouverte entre-temps l'interrompt sans rien défaire
+    const deuxImages = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    async function prechauffer() {
+      const fini = () => { document.documentElement.dataset.prechauffe = 'true'; };
+      if (partie || fermeture) return fini();
+      vue.dataset.etat = 'ouvert'; vue.style.opacity = '0.01'; vue.style.transform = '';
+      rail.dataset.visible = 'true'; rail.style.opacity = '0.01';
+      for (const c of Object.keys(PARTIES)) {
+        for (const el of vue.querySelectorAll('.vue-corps')) el.classList.toggle('actif', el.dataset.partie === c);
+        await deuxImages();
+        if (partie || fermeture) return fini();
+      }
+      vue.dataset.etat = 'ferme'; vue.style.opacity = ''; rail.style.opacity = ''; delete rail.dataset.visible;
+      fini();
+    }
+    setTimeout(() => (global.requestIdleCallback || setTimeout)(prechauffer), 2200);   // après l'entrée (1,5 s)
+
+    return {
+      corps,
+      partie: () => partie,
+      contient: (el) => basEl.contains(el) || vue.contains(el) || voile.contains(el) || rail.contains(el) || el === boule,
+      // géométrie pour placer Williams : le rectangle du panneau (px CSS), la boule visée
+      cadre: () => ({ large: large(), partie, panneau: cible, boule: large() ? BOULE.ordi : BOULE.tel }),
+      regler: (r) => Object.assign(reglage, r),
+      // haut du dock au repos, ou de la couronne ouverte (px CSS), pour que le buste dégage le menton
+      haut: () => dockRepos().y - (estOuverte() ? DESSUS_ARC : 0),
+      statut: (s) => { statutConv = s; majDock(); },
+      etape,
+      agent,
+      actualiserAgents: dessinerAgents,
+      ouvrirPartie: (c) => { if (PARTIES[c]) { if (partie === c && !fermeture) return; afficher(c); } },
+      fermerPartie: () => fermer(false),
+      ouvrirCouronne: (oui) => ouvrirCouronne(Boolean(oui)),
+      notifier,
+      notice: () => notice,
+      pousser, placerBoule,
+      afficher, fermer,
+    };
+  }
+
+  global.Couronne = { monter, BOULE };
+})(window);

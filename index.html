@@ -1,0 +1,849 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Williams</title>
+<style>
+  :root {
+    --encre: #17171a; --encre-2: #3b3b42; --encre-3: #54545c;
+    --filet: rgba(23, 23, 26, .08); --filet-2: rgba(23, 23, 26, .14);
+    --carte: rgba(255, 255, 255, .6); --carte-2: rgba(255, 255, 255, .7);
+    /* léger dépassement (2 %) pour ce qui arrive, départ franc pour ce qui s'en va */
+    --rebond: cubic-bezier(.3, 1.25, .5, 1);
+    --sortie: cubic-bezier(.22, 1, .36, 1);
+    --entree: cubic-bezier(.45, -.18, .75, 0);
+  }
+  html, body { margin: 0; height: 100%; background: #fff; overflow: hidden; font: 14px/20px system-ui, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; color: var(--encre); -webkit-font-smoothing: antialiased; }
+  canvas { display: block; touch-action: none; }
+  body.film { background: #000; display: grid; place-items: center; }
+  body.film canvas { max-width: 100vw; max-height: 100vh; aspect-ratio: 1600 / 1080; width: auto; height: auto; }
+  #controles { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; color: #ccc; font-size: 12px; }
+  #controles button { background: #2a2a2a; color: #eee; border: 1px solid #444; border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+
+  /* ---------- verre blanc : dock, couronne, navigation, panneau, notifications ---------- */
+  .verre-filtres { position: absolute; width: 0; height: 0; pointer-events: none; }
+  .verre {
+    position: relative; box-sizing: border-box; isolation: isolate; overflow: hidden; color: var(--encre);
+    background: rgba(255, 255, 255, .18);                /* teinte blanche légère : le fond reste lisible au travers */
+    -webkit-backdrop-filter: blur(3px) saturate(140%) brightness(1.08); backdrop-filter: blur(3px) saturate(140%) brightness(1.08);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, .8),          /* liseré blanc */
+      inset 0 1.5px 0 rgba(255, 255, 255, 1),           /* arête haute, côté lumière */
+      inset 0 -1px 0 rgba(255, 255, 255, .5),
+      0 0 0 .5px rgba(23, 23, 26, .16),                 /* trait fin qui dessine le bord sur le blanc */
+      0 2px 8px -2px rgba(23, 23, 26, .08),
+      0 24px 56px -20px rgba(23, 23, 26, .24);           /* ombre portée */
+  }
+  /* réfraction : l'arête courbe ce qui passe derrière (filtre SVG, moteurs Chromium) */
+  .refraction .verre:not(.bille) { -webkit-backdrop-filter: var(--refraction, blur(3px) saturate(140%) brightness(1.08)); backdrop-filter: var(--refraction, blur(3px) saturate(140%) brightness(1.08)); }
+  /* reflet spéculaire net : un filet de lumière sur l'arête haute, plus vif vers la gauche, et un éclat court dans le coin */
+  .verre::before {
+    content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+    background:
+      linear-gradient(90deg, rgba(255, 255, 255, .95), rgba(255, 255, 255, .55) 45%, rgba(255, 255, 255, .25)) top / 100% 2px no-repeat,
+      linear-gradient(180deg, rgba(255, 255, 255, .3), rgba(255, 255, 255, 0) 10px),
+      radial-gradient(80px 48px at 0 0, rgba(255, 255, 255, .5), rgba(255, 255, 255, 0));
+  }
+  /* liseré net : blanc vif sur l'arête haute et à gauche, présent tout autour */
+  .verre::after {
+    content: ""; position: absolute; inset: 0; z-index: 4; border-radius: inherit; padding: 1px; pointer-events: none;
+    background: linear-gradient(155deg, #fff, rgba(255, 255, 255, .75) 30%, rgba(255, 255, 255, .5) 62%, rgba(255, 255, 255, .95));
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  }
+  #bas svg, #vue svg, #rail svg, #voile svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  :where(#bas, #vue, #rail) :where(button, input, select, textarea) { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  #bas :focus-visible, #vue :focus-visible, #rail :focus-visible { outline: 2px solid var(--encre); outline-offset: 2px; }
+  #vue .vue-titre:focus-visible { outline: none; }
+
+  /* ---------- dock ---------- */
+  #bas { position: fixed; left: 50%; bottom: calc(46px + env(safe-area-inset-bottom)); z-index: 4; width: 0; height: 0;
+    transition: opacity .3s var(--sortie), transform .42s var(--rebond), visibility 0s; animation: entree .45s 1.1s var(--rebond) backwards; }
+  #bas[data-masque] { opacity: 0; transform: translate3d(0, 24px, 0); visibility: hidden; pointer-events: none;
+    transition: opacity .22s var(--sortie), transform .26s var(--entree), visibility 0s .26s; }
+  #bas[data-retour] { opacity: 0; transform: translate3d(0, 24px, 0); pointer-events: none; transition: none; }
+  @keyframes entree { from { opacity: 0; transform: translate3d(0, 12px, 0); } }
+  #dock { position: absolute; left: -140px; top: -26px; width: 280px; height: 52px; border-radius: 26px; display: flex; align-items: center; gap: 4px; padding: 0 6px; }
+  .dock-rond { position: relative; z-index: 1; flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; background: rgba(255, 255, 255, .7); border: 0; border-radius: 20px; box-shadow: inset 0 0 0 1px var(--filet); color: var(--encre-2); cursor: pointer; transition: transform .22s var(--rebond); }
+  .dock-rond:hover, .dock-rond[aria-expanded=true] { background: #fff; color: var(--encre); }
+  .dock-texte { position: relative; z-index: 1; flex: 1; min-width: 0; height: 40px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 10px 0 8px; background: none; border: 0; border-radius: 20px; font-size: 14px; font-weight: 500; text-align: left; cursor: pointer; transition: transform .22s var(--rebond); }
+  .dock-texte:hover { background: rgba(255, 255, 255, .5); }
+  .dock-libelle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dock-fleche { display: grid; color: var(--encre-3); }
+  .dock-rond:active, .dock-texte:active { transform: scale(.97); }
+
+  /* ---------- couronne : six pastilles sur un arc au-dessus du dock ---------- */
+  #couronne { position: absolute; left: 0; top: 0; }
+  .pastille { position: absolute; left: -28px; top: -28px; width: 56px; height: 56px; padding: 0; background: none; border: 0; border-radius: 50%; cursor: pointer; transform: translate(0px, 0px) scale(.3); opacity: 0; visibility: hidden; }
+  #couronne[data-ouverte=true] .pastille { transform: translate(var(--x), var(--y)); opacity: 1; visibility: visible; }
+  .bille { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; color: var(--encre-2);  }
+  .bille svg { position: relative; z-index: 1; }
+  .pastille:hover .bille { color: var(--encre); }
+  .pastille:active .bille { transform: scale(.96); }
+  .pastille:focus-visible { outline: 2px solid var(--encre); outline-offset: 3px; }
+  /* le nom de la pastille survolée paraît au sommet de l'arc, toujours au même endroit */
+  .nom { position: absolute; z-index: 3; left: calc(28px - var(--x)); top: calc(-174px - var(--y)); transform: translate(-50%, 4px); height: 28px; padding: 0 12px; border-radius: 14px; background: rgba(255, 255, 255, .92); box-shadow: inset 0 0 0 1px var(--filet), 0 6px 16px -8px rgba(23, 23, 26, .3); color: var(--encre); font-size: 13px; line-height: 28px; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .22s var(--sortie), transform .26s var(--rebond); }
+  .pastille:hover, .pastille:focus-visible { z-index: 2; }
+  .pastille:hover .nom, .pastille:focus-visible .nom { opacity: 1; transform: translate(-50%, 0); }
+  .signal { position: absolute; z-index: 2; top: 12px; right: 12px; width: 7px; height: 7px; border-radius: 50%; background: #e0563b; display: none; }
+  [data-signal=reflechit] > .signal, [data-signal=nouveau] > .signal, [data-signal=reflechit] .bille .signal, [data-signal=nouveau] .bille .signal { display: block; }
+
+  /* ---------- navigation à côté de la boule ---------- */
+  #rail { position: fixed; z-index: 4; display: none; gap: 2px; transition: opacity .24s var(--sortie); }
+  #rail[data-visible] { display: flex; }
+  #rail[data-forme=colonne] { left: 22px; top: 150px; width: 104px; flex-direction: column; padding: 8px; border-radius: 26px; }
+  #rail[data-forme=rangee] { left: 74px; right: 8px; top: 16px; height: 48px; flex-direction: row; justify-content: space-between; padding: 4px; border-radius: 24px; }
+  #rail[data-notice=true] { opacity: 0 !important; pointer-events: none; }
+  .onglet { position: relative; z-index: 1; display: grid; justify-items: center; align-content: center; gap: 4px; padding: 8px 4px; border: 0; border-radius: 18px; background: none; color: var(--encre-2); font-size: 13px; line-height: 16px; cursor: pointer;  }
+  #rail[data-forme=colonne] .onglet { min-height: 62px; }
+  #rail[data-forme=rangee] .onglet { flex: 1; min-width: 0; height: 40px; padding: 0; place-content: center; }
+  #rail[data-forme=rangee] .onglet-nom { display: none; }
+  .onglet:hover { background: rgba(255, 255, 255, .6); color: var(--encre); }
+  .onglet[aria-current=page] { background: var(--encre); color: #fff; }
+  .onglet .signal { top: 8px; right: 18px; }
+  #rail[data-forme=rangee] .onglet .signal { top: 6px; right: calc(50% - 16px); }
+  #boule { position: fixed; z-index: 4; left: 0; top: 0; width: 88px; height: 88px; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  #boule[hidden] { display: none; }
+  #boule:focus-visible { outline: 2px solid var(--encre); outline-offset: 4px; }
+
+  /* ---------- panneau ---------- */
+  /* lumière de Williams : quand il se ramasse dans le coin, ses couleurs se diffusent derrière le verre, qui a ainsi
+     quelque chose à courber ; la boule elle-même est épargnée */
+  #aura { position: fixed; inset: 0; z-index: 1; pointer-events: none; opacity: 0;
+    background: radial-gradient(70% 80% at var(--bx, 74px) var(--by, 72px), rgb(var(--a1, 240 120 140) / .42), transparent 70%),
+      radial-gradient(60% 70% at 100% 100%, rgb(var(--a2, 250 160 80) / .30), transparent 72%),
+      radial-gradient(55% 60% at 30% 100%, rgb(var(--a3, 160 140 220) / .26), transparent 70%);
+    -webkit-mask-image: radial-gradient(circle at var(--bx, 74px) var(--by, 72px), transparent calc(var(--br, 44px) + 6px), #000 calc(var(--br, 44px) + 40px));
+    mask-image: radial-gradient(circle at var(--bx, 74px) var(--by, 72px), transparent calc(var(--br, 44px) + 6px), #000 calc(var(--br, 44px) + 40px)); }
+  #vue { position: fixed; z-index: 3; left: 0; top: 0; width: 0; height: 0; border-radius: 28px; font-size: 14px; line-height: 20px; will-change: transform, opacity; }
+  #vue[data-etat=ferme] { visibility: hidden; }
+  .vue-cadre { position: relative; z-index: 1; display: flex; flex-direction: column; width: 100%; height: 100%; box-sizing: border-box; }
+  .vue-tete { display: flex; align-items: center; gap: 12px; flex: none; height: 60px; padding: 0 12px 0 24px; border-bottom: 1px solid var(--filet); touch-action: none; }
+  .vue-titre { margin: 0; font-size: 18px; font-weight: 600; line-height: 24px; letter-spacing: -.01em; outline: none; }
+  /* le résumé est posé à même le verre : un voile blanc à sa mesure le garde lisible quel que soit le fond */
+  .vue-meta { padding: 3px 10px; border-radius: 11px; background: rgba(255, 255, 255, .62); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .8); font-size: 13px; line-height: 16px; color: var(--encre-2); }
+  .vue-meta:empty { display: none; }
+  .vue-fermer { margin-left: auto; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; background: none; border: 0; border-radius: 12px; color: var(--encre-2); cursor: pointer;  }
+  .vue-fermer:hover { background: rgba(255, 255, 255, .7); color: var(--encre); }
+  .vue-corps { display: none; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 20px 24px 24px; scrollbar-width: thin; scrollbar-color: rgba(23, 23, 26, .2) transparent; }
+  .vue-corps.actif { display: block; }
+  .vue-corps[data-partie=discussion].actif { display: flex; padding: 0; }
+
+  /* ---------- contenu des parties : cartes posées sur le verre ---------- */
+  .grille { display: grid; gap: 16px; align-items: start; }
+  .grille-agents { grid-template-columns: minmax(0, 1.7fr) minmax(260px, 1fr); }
+  .grille-agents .bloc-large { grid-row: span 2; }
+  .grille-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grille-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .grille-poste { display: block; columns: 3 300px; column-gap: 16px; }
+  .grille-poste .carte { break-inside: avoid; margin: 0 0 16px; display: block; }
+  .grille-medias { grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); }
+  .bloc { box-sizing: border-box; min-width: 0; padding: 18px; border-radius: 20px; background: var(--carte); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .85), 0 0 0 .5px var(--filet), 0 1px 2px rgba(23, 23, 26, .04); }
+  .bloc h3 { margin: 0 0 12px; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--encre); }
+  .resume { margin: 0; color: var(--encre-2); }
+  .note { margin: 12px 0 0; font-size: 13px; line-height: 18px; color: var(--encre-3); }
+  .vide { margin: 0; padding: 12px 0; color: var(--encre-3); list-style: none; }
+  .liste { list-style: none; margin: 0; padding: 0; }
+  .ligne { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 52px; padding: 6px 0; }
+  .ligne + .ligne { border-top: 1px solid var(--filet); }
+  .puce { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 12px; background: var(--carte-2); box-shadow: inset 0 0 0 1px var(--filet); color: var(--encre-2); }
+  .texte { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+  .titre-ligne { font-weight: 500; overflow-wrap: anywhere; }
+  .sous { font-size: 13px; line-height: 18px; color: var(--encre-3); overflow-wrap: anywhere; }
+  .valeur { font-size: 13px; line-height: 18px; color: var(--encre-2); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+  .etat { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; line-height: 18px; color: var(--encre-2); white-space: nowrap; }
+  .etat::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #a1a1aa; }
+  .etat[data-etat=occupe]::before { background: #d99400; box-shadow: 0 0 0 3px rgba(217, 148, 0, .18); }
+  .etat[data-etat=termine]::before { background: #2f9e6b; }
+  .jauge { display: block; height: 6px; margin-top: 6px; border-radius: 3px; background: rgba(23, 23, 26, .08); overflow: hidden; }
+  .jauge i { display: block; height: 100%; border-radius: inherit; background: var(--encre-2); }
+  .bouton, .commande { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--carte-2); box-shadow: inset 0 0 0 1px var(--filet-2), 0 1px 1px rgba(23, 23, 26, .04); color: var(--encre); font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: transform .22s var(--rebond); }
+  .commande { min-height: 40px; }
+  .bouton:hover, .commande:hover { background: #fff; }
+  .bouton:active, .commande:active { transform: scale(.97); }
+  .bouton[data-arme=true], .commande[data-arme=true] { background: var(--encre); color: #fff; box-shadow: none; }
+  .commande svg { color: var(--encre-2); }
+  .commandes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 14px; }
+  .actions-ligne { display: flex; gap: 6px; }
+  .curseur { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 52px; align-items: center; gap: 12px; min-height: 44px; color: var(--encre-2); }
+  .curseur-nom { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .curseur output { font-size: 13px; color: var(--encre-2); font-variant-numeric: tabular-nums; text-align: right; }
+  #vue input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--encre); }
+  #vue input[type=checkbox] { width: 18px; height: 18px; margin: 0; accent-color: var(--encre); }
+  .case { display: flex; align-items: center; gap: 12px; min-height: 40px; color: var(--encre-2); }
+  .droits { border: 0; margin: 0 0 12px; padding: 0; min-width: 0; }
+  .droits legend { padding: 0; margin-bottom: 2px; font-weight: 600; color: var(--encre); }
+  .lien { display: inline-block; margin-top: 8px; color: var(--encre); text-underline-offset: 3px; }
+  .retour { margin: 10px 0 0; font-size: 13px; line-height: 18px; color: var(--encre-2); }
+  .retour:empty { display: none; }
+  .mini-courbe { display: flex; align-items: end; gap: 4px; height: 64px; padding: 4px 0 8px; }
+  .mini-courbe i { flex: 1; min-height: 4px; border-radius: 4px 4px 0 0; background: linear-gradient(180deg, #6d6d76, #3b3b42); }
+  .entete-bloc { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+  .recherche { display: flex; align-items: center; gap: 8px; flex: 1 1 240px; max-width: 360px; height: 40px; box-sizing: border-box; padding: 0 12px; border-radius: 12px; background: var(--carte-2); box-shadow: inset 0 0 0 1px var(--filet-2); color: var(--encre-3); }
+  .recherche input { flex: 1; min-width: 0; height: 100%; border: 0; padding: 0; background: none; outline: none; color: var(--encre); font-size: 14px; }
+  #vue .recherche input:focus-visible { outline: none; }
+  .recherche:focus-within { box-shadow: inset 0 0 0 1.5px var(--encre-3); }
+  .filtres { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .filtres button { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border: 0; border-radius: 17px; background: var(--carte-2); box-shadow: inset 0 0 0 1px var(--filet-2); color: var(--encre-2); font-size: 13px; white-space: nowrap; cursor: pointer;  }
+  .filtres button:hover { background: #fff; color: var(--encre); }
+  .filtres button[aria-pressed=true] { background: var(--encre); color: #fff; box-shadow: none; }
+  .compte { opacity: .72; font-variant-numeric: tabular-nums; }
+  /* Agents */
+  .cartes { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  .carte-agent { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 14px; border-radius: 16px; background: var(--carte-2); box-shadow: inset 0 0 0 1px var(--filet); }
+  .carte-agent .puce { width: 40px; height: 40px; }
+  .carte-texte { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .carte-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+  .carte-ligne strong { font-size: 15px; font-weight: 600; }
+  .non-lus { padding: 0 8px; border-radius: 10px; background: var(--encre); color: #fff; font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums; }
+  /* Médias */
+  .tuiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+  .tuile { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 8px 8px 12px; border: 0; border-radius: 16px; background: var(--carte-2); box-shadow: inset 0 0 0 1px var(--filet); color: var(--encre); text-align: left; cursor: pointer; transition: transform .24s var(--rebond); }
+  .tuile:hover { transform: translate3d(0, -2px, 0); }
+  .tuile[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--encre); }
+  .tuile .sous { padding: 0 4px; }
+  .vignette { display: grid; place-items: center; aspect-ratio: 4 / 3; margin-bottom: 6px; border-radius: 10px; color: rgba(23, 23, 26, .55); }
+  .tuile-nom { padding: 0 4px; font-weight: 500; overflow-wrap: anywhere; }
+  .apercu-media { display: grid; place-items: center; aspect-ratio: 4 / 3; border-radius: 16px; overflow: hidden; color: rgba(23, 23, 26, .6); }
+  .apercu-media span { display: grid; transition: transform .3s var(--rebond); }
+  .media-titre { margin: 14px 0 8px; overflow-wrap: anywhere; }
+  .infos { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 6px 12px; margin: 0; font-size: 13px; line-height: 18px; }
+  .infos dt { color: var(--encre-3); }
+  .infos dd { margin: 0; overflow-wrap: anywhere; }
+  .bouton-retour { margin-bottom: 12px; }
+  /* Appareils */
+  .etapes { margin: 0 0 14px; padding-left: 20px; color: var(--encre-2); }
+  .etapes li + li { margin-top: 6px; }
+  .code-appairage { margin: 0; padding: 14px 0; border-radius: 14px; background: var(--carte-2); box-shadow: inset 0 0 0 1px var(--filet); text-align: center; font-size: 28px; line-height: 36px; font-weight: 600; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
+  /* Réglages */
+  .choix { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .choix button { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--carte-2); box-shadow: inset 0 0 0 1px var(--filet-2); color: var(--encre); font-size: 13px; font-weight: 500; text-align: left; cursor: pointer; transition: transform .22s var(--rebond); }
+  .choix button:hover { background: #fff; }
+  .choix button:active { transform: scale(.97); }
+  #vue .choix button[aria-pressed=true] { background: var(--encre); color: #fff; box-shadow: none; }
+  .choix button.joue { box-shadow: inset 0 0 0 2px var(--encre); }
+  .teinte { flex: none; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(23, 23, 26, .12); }
+
+  /* ---------- discussion ---------- */
+  .conv { display: grid; grid-template-columns: minmax(0, 1fr) 320px; width: 100%; height: 100%; min-height: 0; }
+  .conv-vues { display: none; }
+  .conv-principal { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .conv-cote { min-height: 0; overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; padding: 16px; border-left: 1px solid var(--filet); display: flex; flex-direction: column; gap: 12px; scrollbar-width: thin; }
+  .conv-bloc, .conv-detail { flex: none; padding: 14px; border-radius: 16px; background: var(--carte); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .85), 0 0 0 .5px var(--filet); }
+  .conv-detail[hidden] { display: none; }
+  .conv-bloc h3, .conv-detail h3 { margin: 0 0 10px; font-size: 14px; line-height: 20px; font-weight: 600; }
+  .conv-bloc input[type=search], .conv-filtres select, .conv-transfert select, .conv-transfert textarea { width: 100%; box-sizing: border-box; min-height: 38px; padding: 8px 10px; border: 0; border-radius: 10px; background: var(--carte-2); box-shadow: inset 0 0 0 1px var(--filet-2); color: var(--encre); font-size: 14px; }
+  .conv-filtres { display: grid; gap: 8px; }
+  .conv-filtres label, .conv-transfert label { display: grid; gap: 4px; font-size: 13px; color: var(--encre-3); }
+  .conv-compte, .conv-note { margin: 6px 0 0; font-size: 13px; line-height: 18px; color: var(--encre-3); }
+  .conv-compte:empty { display: none; }
+  .conv-pins, .conv-pieces { display: grid; gap: 6px; }
+  .conv-lien-message { display: grid; gap: 2px; width: 100%; padding: 8px 10px; border: 0; border-radius: 10px; background: var(--carte-2); box-shadow: inset 0 0 0 1px var(--filet); color: var(--encre); font-size: 13px; line-height: 18px; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+  .conv-lien-message .conv-note { margin: 0; }
+  .conv-outils { display: flex; flex-wrap: wrap; gap: 6px; }
+  .conv-outils button, .conv-piece, .conv-detail-fermer, .conv-principal-bouton { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--carte-2); box-shadow: inset 0 0 0 1px var(--filet-2); color: var(--encre); font-size: 13px; cursor: pointer; }
+  .conv-outils button:disabled { color: var(--encre-3); cursor: default; }
+  .conv-outils button[aria-pressed=true] { background: var(--encre); color: #fff; }
+  .conv-piece { position: relative; overflow: hidden; }
+  .conv-piece input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+  .conv-detail-tete { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .conv-detail-tete h3 { margin: 0; }
+  .conv-detail-corps p { margin: 0 0 8px; }
+  .conv-detail-corps input[type=range] { width: 100%; }
+  .conv-infos { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 6px 10px; margin: 0; font-size: 13px; line-height: 18px; }
+  .conv-infos dt { color: var(--encre-3); }
+  .conv-infos dd { margin: 0; overflow-wrap: anywhere; }
+  .conv-transfert { display: grid; gap: 10px; }
+  .conv-transfert textarea { resize: vertical; font-family: inherit; }
+  .conv-aperçu-transfert { margin: 0; font-size: 13px; color: var(--encre-2); overflow-wrap: anywhere; }
+  .conv-principal-bouton { justify-content: center; background: var(--encre); color: #fff; box-shadow: none; }
+  .conv-fil { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 14px; padding: 20px 28px; scrollbar-width: thin; scrollbar-color: rgba(23, 23, 26, .2) transparent; }
+  .conv-vide { flex: 1; margin: 0; padding: 24px 28px; color: var(--encre-3); }
+  .conv-fil[hidden] { display: none; }
+  .conv-vide[hidden] { display: none; }
+  .conv-jour { align-self: center; padding: 2px 12px; border-radius: 12px; background: rgba(255, 255, 255, .7); box-shadow: inset 0 0 0 1px var(--filet); font-size: 13px; line-height: 20px; color: var(--encre-3); }
+  .conv-jour[hidden], .conv-message[hidden], .suggestions[hidden] { display: none; }
+  .conv-message { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+  .conv-message[data-auteur=vous] { align-items: flex-end; }
+  .conv-message.surbrillance .msg { box-shadow: inset 0 0 0 2px var(--encre); }
+  /* nom de l'auteur et accusé de réception, posés à même le verre : un voile blanc à leur mesure */
+  .conv-message-tete { width: fit-content; padding: 1px 8px; border-radius: 9px; background: rgba(255, 255, 255, .62); font-size: 13px; line-height: 16px; font-weight: 500; color: var(--encre-2); }
+  .conv-accuse-texte { width: fit-content; margin: 0; padding: 1px 8px; border-radius: 10px; background: rgba(255, 255, 255, .62); font-size: 13px; line-height: 18px; color: var(--encre-2); }
+  .conv-rangee { display: flex; align-items: center; gap: 6px; max-width: min(640px, 92%); }
+  .conv-message[data-auteur=vous] .conv-rangee { flex-direction: row-reverse; }
+  /* bulle : verre léger posé sur le verre du panneau (liseré blanc, reflet en haut), sans second filtre */
+  .msg { position: relative; min-width: 0; box-sizing: border-box; padding: 10px 14px; border-radius: 20px 20px 20px 6px; color: var(--encre); overflow-wrap: anywhere;
+    background: linear-gradient(180deg, rgba(255, 255, 255, .74), rgba(255, 255, 255, .52));
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .9), inset 0 1px 0 #fff, 0 0 0 .5px rgba(23, 23, 26, .1), 0 8px 20px -12px rgba(23, 23, 26, .3); }
+  .msg-vous { border-radius: 20px 20px 6px 20px; background: linear-gradient(180deg, rgba(236, 241, 250, .8), rgba(224, 231, 244, .62)); }
+  .conv-texte { font-size: 15px; line-height: 22px; white-space: pre-wrap; }
+  .conv-texte span { animation: mot .24s ease-out; }
+  @keyframes mot { from { opacity: 0; } }
+  .conv-texte code { padding: 0 4px; border-radius: 4px; background: rgba(23, 23, 26, .06); }
+  .conv-texte a { color: var(--encre); text-underline-offset: 3px; }
+  .conv-texte.replie { max-height: 240px; overflow: hidden; }
+  .conv-statut { display: block; margin-top: 2px; text-align: right; font-size: 13px; line-height: 16px; color: #46464e; font-variant-numeric: tabular-nums; }
+  .conv-statut[data-etat=verifier] { color: #b3461f; }
+  .conv-cite { display: block; max-width: 100%; margin: 0 0 6px; padding: 0 0 0 8px; border: 0; border-left: 2px solid rgba(23, 23, 26, .3); background: none; color: var(--encre-2); font-size: 13px; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+  .conv-piece-carte, .conv-lire { display: block; margin-top: 8px; min-height: 32px; padding: 6px 10px; border: 0; border-radius: 10px; background: rgba(23, 23, 26, .05); color: var(--encre); font-size: 13px; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+  .conv-reactions { display: flex; flex-wrap: wrap; gap: 4px; }
+  .conv-reactions button { min-width: 34px; height: 30px; padding: 0 6px; border: 0; border-radius: 15px; background: rgba(255, 255, 255, .9); box-shadow: inset 0 0 0 1px var(--filet); cursor: pointer; }
+  .conv-reactions-choix { flex-basis: 100%; }
+  .conv-plus { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 16px; background: transparent; color: var(--encre-3); cursor: pointer; opacity: 0; transition: opacity .22s var(--sortie); }
+  .conv-message:hover .conv-plus, .conv-message:focus-within .conv-plus, .conv-message.menu-ouvert .conv-plus { opacity: 1; }
+  .conv-plus:hover, .conv-plus[aria-expanded=true] { background: rgba(23, 23, 26, .07); color: var(--encre); }
+  @media (pointer: coarse) { .conv-plus { display: none; } }
+  /* actions d'un message : une rangée dans le fil, sous la bulle ; rien ne flotte */
+  .conv-menu { display: flex; flex-wrap: wrap; gap: 6px; max-width: min(640px, 92%); box-sizing: border-box; padding: 6px; border-radius: 16px; background: rgba(255, 255, 255, .7); box-shadow: inset 0 0 0 1px var(--filet); }
+  .conv-menu[hidden] { display: none; }
+  .conv-menu > button { min-height: 34px; padding: 0 12px; border: 0; border-radius: 10px; background: #fff; box-shadow: inset 0 0 0 1px var(--filet); color: var(--encre); font-size: 13px; cursor: pointer; }
+  .conv-menu > button:hover { box-shadow: inset 0 0 0 1px var(--filet-2); }
+  .conv-menu > button[data-arme=true] { background: var(--encre); color: #fff; }
+  .apparait { animation: apparait .36s var(--rebond) both; }
+  @keyframes apparait { from { opacity: 0; transform: translate3d(0, 10px, 0) scale(.98); } }
+  .suggestions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .suggestions button { height: 34px; padding: 0 14px; border: 0; border-radius: 17px; background: rgba(255, 255, 255, .85); box-shadow: inset 0 0 0 1px var(--filet-2); color: var(--encre); font-size: 13px; cursor: pointer;  }
+  .suggestions button:hover { background: #fff; }
+  /* agents consultés : un point par étape, vif pendant la consultation, éteint une fois fait */
+  .trace { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 0 8px; font-size: 13px; line-height: 18px; color: var(--encre-3); }
+  .trace .etape, .trace-titre { display: inline-flex; align-items: center; gap: 6px; }
+  .trace .etape::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: rgba(23, 23, 26, .25); }
+  .trace .etape[data-etat=actif] { color: var(--encre); }
+  .trace .etape[data-etat=actif]::before { background: var(--encre); animation: respire 1.1s ease-in-out infinite; }
+  @keyframes respire { 50% { opacity: .35; } }
+  .conv-citation { flex: none; display: flex; align-items: center; gap: 8px; margin: 0 20px 6px; padding: 6px 6px 6px 12px; border-radius: 12px; background: var(--carte-2); box-shadow: inset 0 0 0 1px var(--filet); color: var(--encre-2); font-size: 13px; line-height: 18px; }
+  .conv-citation[hidden] { display: none; }
+  .conv-citation-texte { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .conv-citation-retirer { flex: none; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--encre-3); cursor: pointer; }
+  .conv-aperçu { flex: none; padding: 0 24px 4px; font-size: 13px; line-height: 18px; color: var(--encre-3); }
+  .conv-aperçu:empty { display: none; }
+  .conv-saisie { flex: none; margin: 0; padding: 12px 20px 16px; border-top: 1px solid var(--filet); }
+  .conv-champ { display: flex; align-items: center; gap: 6px; height: 50px; padding: 0 7px; box-sizing: border-box; border-radius: 16px; background: rgba(255, 255, 255, .88); box-shadow: inset 0 0 0 1px var(--filet-2), 0 1px 2px rgba(23, 23, 26, .05);  }
+  .conv-champ:focus-within { box-shadow: inset 0 0 0 1.5px var(--encre-3); }
+  .conv-champ :focus-visible, .recherche :focus-visible { outline: none; }
+  .conv-destinataire { flex: none; max-width: 120px; height: 36px; padding: 0 26px 0 10px; border: 0; border-radius: 10px; appearance: none; -webkit-appearance: none; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    background: rgba(23, 23, 26, .05) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2354545c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 7px center / 14px;
+    color: var(--encre-2); font-size: 13px; }
+  .conv-champ input { flex: 1; min-width: 0; height: 100%; padding: 0 6px; background: none; border: 0; outline: none; color: var(--encre); font-size: 16px !important; }
+  #vue .conv-champ input:focus-visible { outline: none; }
+  .conv-champ input::placeholder { color: var(--encre-3); }
+  .conv-joindre { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--encre-2); cursor: pointer; }
+  .conv-joindre:hover { background: rgba(23, 23, 26, .06); }
+  .conv-envoyer { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; background: var(--encre); border: 0; border-radius: 12px; color: #fff !important; cursor: pointer; transition: transform .22s var(--rebond); }
+  .conv-envoyer:disabled { background: rgba(23, 23, 26, .1); color: var(--encre-3) !important; cursor: default; }
+  .conv-envoyer:not(:disabled):active { transform: scale(.94); }
+  [data-infobulle] { position: relative; }
+
+  /* ---------- notifications : verre blanc, jamais sur un panneau ni sur la boule ---------- */
+  .pilotage-notice { position: fixed; z-index: 20; top: 16px; box-sizing: border-box; max-width: min(360px, calc(100vw - 32px)); min-height: 44px; padding: 12px 18px; border-radius: 22px; font-size: 14px; line-height: 20px; opacity: 0; visibility: hidden; transform: translate3d(0, -10px, 0) scale(.98); pointer-events: none;
+    transition: opacity .22s var(--sortie), transform .26s var(--entree), visibility 0s .26s; }
+  .pilotage-notice.visible { opacity: 1; visibility: visible; transform: none; transition: opacity .24s var(--sortie), transform .44s var(--rebond), visibility 0s; }
+  .pilotage-notice[data-place=coin] { right: 24px; }
+  .pilotage-notice[data-place=haut], .pilotage-notice[data-place=bande] { left: 50%; translate: -50% 0; width: max-content; }
+  .pilotage-notice[data-place=rangee] { left: 74px; right: 8px; max-width: none; }
+
+  /* ---------- retour visuel des commandes du poste (simulé) ---------- */
+  #voile { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: rgba(250, 250, 251, .96); color: var(--encre); }
+  #voile[hidden] { display: none; }
+  #voile[data-type=veille] { background: #000; }
+  .voile-contenu { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+
+  @media (max-width: 819px) {
+    #bas { bottom: calc(38px + env(safe-area-inset-bottom)); }
+    .vue-tete { height: 52px; padding-left: 18px; }
+    .vue-titre { font-size: 17px; }
+    .vue-corps { padding: 12px 12px 16px; }
+    .grille-agents, .grille-2, .grille-3, .grille-medias { grid-template-columns: minmax(0, 1fr); }
+    .grille-agents .bloc-large { grid-row: auto; }
+    .grille-poste { columns: 1; }
+    .grille-medias[data-vue-media=galerie] .visionneuse, .grille-medias[data-vue-media=visionneuse] .galerie { display: none; }
+    .bloc { padding: 14px; border-radius: 18px; }
+    .carte-agent { grid-template-columns: 40px minmax(0, 1fr); }
+    .carte-agent .bouton { grid-column: 1 / -1; }
+    .tuiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .recherche { max-width: none; }
+    .conv { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+    .conv-vues { display: flex; gap: 4px; padding: 8px 10px; border-bottom: 1px solid var(--filet); background: rgba(255, 255, 255, .55); }
+    .conv-vues button { flex: 1 1 auto; min-height: 34px; padding: 0 8px; border: 0; border-radius: 10px; background: none; color: var(--encre-2); font-size: 13px; white-space: nowrap; cursor: pointer; }
+    .conv-vues button[aria-selected=true] { background: var(--encre); color: #fff; }
+    .conv-cote { border-left: 0; padding: 12px; }
+    .conv[data-vue=fil] .conv-cote { display: none; }
+    .conv:not([data-vue=fil]) .conv-principal { display: none; }
+    .conv[data-vue=recherche] .conv-bloc:not([data-bloc=recherche]), .conv[data-vue=epingles] .conv-bloc:not([data-bloc=epingles]),
+    .conv[data-vue=outils] .conv-bloc:not([data-bloc=outils]), .conv[data-vue=detail] .conv-bloc { display: none; }
+    .conv-fil { padding: 14px; }
+    .conv-saisie { padding: 10px 10px 10px; }
+    .conv-citation { margin: 0 10px 6px; }
+    .conv-aperçu { padding: 0 14px 4px; }
+    .conv-joindre { display: none; }   /* « Joindre une pièce » reste dans Outils */
+    .conv-rangee, .conv-menu { max-width: 94%; }
+  }
+  @media (min-width: 820px) { .bouton-retour { display: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    #bas { animation: none; transition: opacity .22s linear, visibility 0s; }
+    #bas[data-masque] { transform: none; transition: opacity .22s linear, visibility 0s .22s; }
+    #bas[data-retour] { transform: none; }
+    .pilotage-notice, .pilotage-notice.visible { transform: none; transition: opacity .22s linear, visibility 0s; }
+    .conv-texte span, .trace .etape::before, .apparait { animation: none !important; }
+    .tuile, .tuile:hover, .apercu-media span { transition: none; transform: none; }
+  }
+</style>
+</head>
+<body>
+<canvas id="ecran"></canvas>
+<div id="aura" aria-hidden="true"></div>
+<script src="donnees.js"></script>
+<script src="personnage.js"></script>
+<script src="film.js"></script>
+<script src="source.js"></script>
+<script src="couronne.js"></script>
+<script src="conversation.js"></script>
+<script src="pilote.js"></script>
+<script>
+(async function () {
+  'use strict';
+  const params = new URLSearchParams(location.search);
+  const mode = params.get('mode') || 'interactif';
+  const canvas = document.getElementById('ecran');
+
+  if (mode === 'film') {
+    document.body.classList.add('film');
+    canvas.width = 1600; canvas.height = 1080;
+    const P = await Personnage.creer(canvas, DONNEES);
+    const F = Film.creerFilm(P);
+    window.allerA = (t) => { P.rendre(F.etat(t)); return true; };
+    window.filmPret = true;
+    if (params.get('rim')) params.get('rim').split(',').forEach((v, i) => { Film.REGLAGES.rim[i] = +v; });
+    if (params.get('capture')) { allerA(0); return; }
+    const barre = document.createElement('div'); barre.id = 'controles';
+    barre.innerHTML = '<button id="lecture">Lecture</button><span id="temps">0,00 s</span><a href="?mode=interactif" style="color:#8fb8e8">Version interactive</a>';
+    document.body.appendChild(barre);
+    let enCours = true, t0 = performance.now(), tPause = 0;
+    document.getElementById('lecture').onclick = () => { enCours = !enCours; if (enCours) t0 = performance.now() - tPause * 1000; };
+    (function boucle() {
+      if (enCours) tPause = ((performance.now() - t0) / 1000) % F.DUREE;
+      allerA(tPause);
+      document.getElementById('temps').textContent = tPause.toFixed(2).replace('.', ',') + ' s';
+      requestAnimationFrame(boucle);
+    })();
+    return;
+  }
+
+  // ---------- version interactive ----------
+  // logo sur le front, par défaut : centre et rayon dans le repère local de la tête ; index.html?logo=aucun le retire
+  const logo = params.get('logo') === 'aucun' ? null : [799.5, 258, 42, 1];
+  const borne = (x) => Math.min(1, Math.max(0, x));
+  const lisse = (a, b, x) => { const u = borne((x - a) / (b - a)); return u * u * (3 - 2 * u); };
+  const TAU = 2 * Math.PI;
+  // courbes : doux (entrée et sortie lentes), sortie (arrivée amortie), rebond (arrivée avec un dépassement de 3,7 %)
+  const doux = (u) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
+  const sortie = (u) => 1 - Math.pow(1 - u, 3);
+  const rebond = (u) => 1 + 2 * Math.pow(u - 1, 3) + Math.pow(u - 1, 2);
+
+  // horloge de la page : le temps réel, multiplié par window.__vitesse (1 par défaut ; les bandes de preuve la ralentissent)
+  window.__vitesse = 1;
+  let horloge = 0, reelAvant = performance.now();
+  const maintenantPage = () => horloge + (window.__pas != null ? 0 : (performance.now() - reelAvant) * window.__vitesse);
+
+  // sentiments : chaque sentiment fixe une cible ; on la rejoint en 560 ms (forme et yeux avec un léger dépassement).
+  // Couleur : pal (trois teintes), mel (0 : les couleurs d'origine, 1 : la palette), flux, lum.
+  // Duvet et piquants : pL longueur (px modèle), pD densité, pC crâne seul, pX crête, po points sur la surface,
+  //   fl flammes, co collier, pa pâleur, bw largeur à la base, bs espacement (px modèle), bz pointes claires, br raideur.
+  // Visage : so sourire des yeux (croissants), ex, ey échelle des yeux, pau, pente paupière haute, la, ta, ro lacet,
+  //   tangage, roulis (rad), dy hauteur de la tête, ox, oy regard dans le visage, suivi part du suivi du pointeur,
+  //   pensif logo animé, affaisse buste enfoncé, balance la tête qui tourne doucement d'elle-même.
+  const NEUTRE = { mel: 1, flux: 0.5, lum: 1, pL: 0, pD: 0, pC: 0, pX: 0, po: 0, fl: 0, co: 0, pa: 0, bw: 0.5, bs: 7, bz: 0.5, br: 0,
+    so: 0, ex: 1, ey: 1, pau: 0, pente: 0, la: 0, ta: 0, ro: 0, dy: 0, ox: 0, oy: 0, suivi: 1, pensif: 0, affaisse: 0, balance: 0, lg: 0 };
+  // lg : taille du logo du front (0 à 1). La vidéo n'en montre sur aucun sentiment ; Calme garde celui d'origine,
+  // et Réfléchir le fait paraître le temps de son animation.
+  // palettes relevées sur la vidéo ; Calme garde le dégradé d'origine (sa palette ne sert qu'aux passages)
+  const PAL = {
+    calme: [[0.93, 0.42, 0.52], [0.98, 0.62, 0.30], [0.62, 0.55, 0.86]],
+    chaleureux: [[1.0, 0.58, 0.22], [0.66, 0.44, 0.96], [1.0, 0.44, 0.66]],
+    ecoute: [[0.36, 0.68, 1.0], [0.55, 0.92, 0.45], [0.30, 0.90, 0.90]],
+    curieux: [[0.32, 0.55, 1.0], [0.60, 0.40, 0.96], [0.34, 0.86, 0.56]],
+    surpris: [[0.62, 0.82, 1.0], [1.0, 0.92, 0.52], [0.80, 0.90, 1.0]],
+    colere: [[0.93, 0.15, 0.13], [1.0, 0.48, 0.12], [0.96, 0.30, 0.50]],
+    abattu: [[0.53, 0.59, 0.67], [0.61, 0.65, 0.69], [0.47, 0.53, 0.61]],
+    ravi: [[1.0, 0.50, 0.74], [1.0, 0.86, 0.40], [1.0, 0.66, 0.86]],
+  };
+  const EMOTIONS = {
+    calme: ['Calme', { pal: PAL.calme, mel: 0, flux: 0.5, pL: 7, pD: 0.6, bs: 4.5, bw: 0.45, po: 0.12, balance: 1, lg: 1 }],
+    chaleureux: ['Chaleureux', { pal: PAL.chaleureux, flux: 0.9, lum: 1.02, pL: 28, pD: 0.5, pC: 1, bs: 9, bw: 0.55, br: 0.1, po: 0.25, so: 0.5, ex: 1.42, ey: 1.05, ta: 0.08, ro: 0.04 }],
+    ecoute: ['À l’écoute', { pal: PAL.ecoute, flux: 0.5, lum: 1.0, pL: 11, pD: 1, bs: 4, bw: 0.45, po: 0.15, ex: 1.12, ey: 1.22, ta: -0.08, la: -0.05, ro: 0.07, suivi: 0.9 }],
+    curieux: ['Curieux', { pal: PAL.curieux, flux: 1.2, lum: 1.04, pL: 18, pD: 1, bs: 4, bw: 0.5, po: 0.5, ex: 1.1, ey: 1.2, la: 0.12, ro: -0.08 }],
+    surpris: ['Surpris', { pal: PAL.surpris, flux: 1.2, lum: 1.04, pa: 0.45, pL: 110, pD: 1, pC: 1, pX: 0.65, bs: 22, bw: 1.6, br: 0.4, bz: 1, po: 0.35, ex: 1.2, ey: 1.42, ta: 0.08, dy: -6 }],
+    colere: ['En colère', { pal: PAL.colere, flux: 1.5, lum: 0.96, pL: 78, pD: 1, fl: 1, bs: 20, bw: 0.9, br: 0.55, bz: 0.9, po: 0.75, pau: 0.52, pente: -0.55, ex: 1.45, ey: 0.72, ta: -0.1, ro: 0.04 }],
+    abattu: ['Abattu', { pal: PAL.abattu, flux: 0.25, lum: 0.86, po: 0.8, co: 1.8, pau: 0.53, pente: 0.45, ex: 0.95, ta: -0.2, ro: 0.06, dy: 10, oy: 6, affaisse: 1 }],
+    ravi: ['Ravi', { pal: PAL.ravi, flux: 1.1, lum: 1.05, pL: 24, pD: 0.9, pC: 1, bs: 5, bw: 0.5, po: 0.3, so: 0.9, ex: 1.42, ey: 1.0, ta: 0.06, ro: 0.05 }],
+  };
+  // anciens noms, toujours acceptés par le pilotage ; pensif : les couleurs d'origine et le logo qui s'anime
+  EMOTIONS.neutre = ['Calme', EMOTIONS.calme[1]];
+  EMOTIONS.joyeux = ['Ravi', EMOTIONS.ravi[1]];
+  EMOTIONS.triste = ['Abattu', EMOTIONS.abattu[1]];
+  EMOTIONS.pensif = ['Calme', { ...EMOTIONS.calme[1], balance: 0, pau: 0.18, la: 0.24, ta: 0.17, ro: -0.1, ox: 12, oy: -10, suivi: 0.3, pensif: 1 }];
+  const BOUTON = { neutre: 'calme', joyeux: 'ravi', triste: 'abattu', pensif: 'calme' };
+  // actions : durée (s) et écarts ajoutés au sentiment courant selon l'avancement u (0 à 1) et l'enveloppe e
+  const ACTIONS = {
+    saluer: ['Saluer', 1.6, (u, e) => ({ so: 0.9 * e, ro: 0.16 * e, la: 0.06 * e, ta: -0.14 * Math.sin(Math.PI * u) ** 2 })],
+    oui: ['Dire oui', 1.3, (u, e) => ({ ta: -0.17 * Math.sin(TAU * 2 * u) * e, so: 0.3 * e })],
+    non: ['Dire non', 1.4, (u, e) => ({ la: 0.3 * Math.sin(TAU * 2.5 * u) * e })],
+    clin: ['Clin d’œil', 1.0, (u, e) => ({ clin: lisse(0.15, 0.32, u) * (1 - lisse(0.62, 0.8, u)), so: 0.45 * e, ro: -0.08 * e })],
+    rire: ['Rire', 1.8, (u, e) => ({ so: e, ta: (0.1 + 0.035 * Math.sin(TAU * 5 * u)) * e, dy: -6 * Math.abs(Math.sin(TAU * 2.5 * u)) * e, ro: 0.04 * Math.sin(TAU * 2.5 * u) * e })],
+  };
+  const GEOMETRIE = new Set(['pL', 'bs', 'ex', 'ey', 'dy', 'la', 'ta', 'ro']);   // ce qui pousse ou bouge : arrivée avec dépassement
+  const PLACE = new Set(['pC', 'pX', 'fl']);
+  const DUREE_SENTIMENT = 560;
+  let emotion = 'neutre', action = null;
+  const etatE = { ...NEUTRE, ...EMOTIONS.calme[1] }; delete etatE.pal;
+  const palE = PAL.calme.flat();
+  let passageE = null;   // { de, palDe, t0 } : transition de sentiment en cours
+  let reflechirDebut = -1, reflechirDuree = 3400;
+  function reflechir(secondes = 3.4) {
+    reflechirDuree = Math.max(1, Math.min(10, Number(secondes) || 3.4)) * 1000;
+    reflechirDebut = maintenantPage();
+  }
+
+  // dock, couronne, navigation et panneau ; la partie Réglages porte les sentiments, les gestes et les réglages fins
+  const ui = Couronne.monter();
+  window.WilliamsUI = ui;
+  const corpsR = ui.corps('reglages');
+  const reglages = [
+    ['taille', 'Taille', 40, 160, 100], ['lEyeBlink', 'Paupière droite', 0, 100, 0], ['rEyeBlink', 'Paupière gauche', 0, 100, 0],
+    ['smileEyes', 'Sourire des yeux', 0, 100, 0], ['glow', 'Halo', 0, 100, 75], ['glowWidth', 'Largeur du halo', 0, 100, 50],
+  ];
+  const teinte = (c) => c === 'calme' ? 'linear-gradient(160deg, #e9567d, #f59a3d 45%, #f6d63e 60%, #9b8ad8)'
+    : `linear-gradient(140deg, ${PAL[c].map((v) => `rgb(${v.map((x) => Math.round(x * 255)).join(',')})`).join(', ')})`;
+  corpsR.innerHTML = '<div class="grille grille-3">' +
+    '<section class="bloc"><h3>Sentiment</h3><div class="choix">' +
+    ['calme', 'chaleureux', 'ecoute', 'curieux', 'surpris', 'colere', 'abattu', 'ravi'].map((c) =>
+      `<button type="button" data-emotion="${c}" aria-pressed="${c === (BOUTON[emotion] || emotion)}"><i class="teinte" style="background:${teinte(c)}" aria-hidden="true"></i>${EMOTIONS[c][0]}</button>`
+    ).join('') + '</div><p class="note">Le sentiment change aussi de lui-même pendant la discussion.</p></section>' +
+    '<section class="bloc"><h3>Gestes</h3><div class="choix">' +
+    Object.entries(ACTIONS).map(([c, [nom]]) => `<button type="button" data-action="${c}">${nom}</button>`).join('') +
+    '<button type="button" data-reflechir="3.4">Réfléchir</button></div><p class="note">Réfléchir anime le logo du front, le buste reste en place.</p></section>' +
+    '<section class="bloc"><h3>Réglages fins</h3>' +
+    reglages.map(([id, nom, a, b, v]) => `<label class="curseur"><span class="curseur-nom">${nom}</span><input type="range" id="${id}" min="${a}" max="${b}" value="${v}"><output id="v_${id}">${v}</output></label>`).join('') +
+    '<label class="case"><input type="checkbox" id="suivre" checked><span>Le regard suit le pointeur</span></label>' +
+    '<label class="case"><input type="checkbox" id="auto" checked><span>Clignements automatiques</span></label>' +
+    '<p class="note">Le mouvement suit le réglage du système : s’il est réduit, Williams passe d’un état à l’autre par fondus.</p>' +
+    '<a class="lien" href="?mode=film">Rejouer la vidéo</a></section></div>';
+  const val = (id) => +document.getElementById(id).value;
+  for (const [id] of reglages) document.getElementById(id).oninput = () => { document.getElementById('v_' + id).textContent = val(id); };
+  // sentiments et gestes : mêmes fonctions pour les boutons, la conversation et le pilotage
+  const choisirEmotion = (cle) => {
+    if (!EMOTIONS[cle]) return;
+    if (cle !== emotion) passageE = { de: { ...etatE }, palDe: palE.slice(), t0: maintenantPage() };
+    emotion = cle;
+    for (const x of corpsR.querySelectorAll('[data-emotion]')) x.setAttribute('aria-pressed', String(x.dataset.emotion === (BOUTON[cle] || cle)));
+  };
+  const jouerAction = (cle) => {
+    const b = corpsR.querySelector(`[data-action="${cle}"]`);
+    if (!b) return;
+    if (action) action.bouton.classList.remove('joue');
+    action = { cle, t0: maintenantPage(), bouton: b }; b.classList.add('joue');
+  };
+  for (const b of corpsR.querySelectorAll('[data-emotion]')) b.onclick = () => choisirEmotion(b.dataset.emotion);
+  for (const b of corpsR.querySelectorAll('[data-action]')) b.onclick = () => jouerAction(b.dataset.action);
+  for (const b of corpsR.querySelectorAll('[data-reflechir]')) b.onclick = () => reflechir(Number(b.dataset.reflechir));
+
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  let dernier = null;   // état de la dernière image dessinée : on ne redessine que s'il a changé
+  let canvasCle = '';
+  // région de l'écran couverte par le canvas (px du canvas plein écran) ; réduit, il est posé en fixe sur la boule
+  function poserCanvas(r, petit) {
+    canvas.width = r[2] - r[0]; canvas.height = r[3] - r[1];
+    canvas.style.position = petit ? 'fixed' : ''; canvas.style.left = petit ? r[0] / dpr + 'px' : ''; canvas.style.top = petit ? r[1] / dpr + 'px' : '';
+    canvas.style.width = (r[2] - r[0]) / dpr + 'px'; canvas.style.height = (r[3] - r[1]) / dpr + 'px';
+  }
+  function dimensionner() { dernier = null; canvasCle = ''; poserCanvas([0, 0, Math.round(innerWidth * dpr), Math.round(innerHeight * dpr)], false); }
+  dimensionner(); addEventListener('resize', dimensionner);
+  const P = await Personnage.creer(canvas, DONNEES, false);
+  const F = Film.creerFilm(P);
+
+  const conversation = Conversation.monter(ui.corps('discussion'), {
+    choisirEmotion, jouerAction, emotion: () => emotion,
+    statut: ui.statut, etape: ui.etape, visible: () => ui.partie() === 'discussion', notifier: (t) => window.Williams.notifier(t), reflechir,
+  });
+  const dansUi = (ev) => ui.contient(ev.target);
+  const aura = document.getElementById('aura'); let auraCle = '', auraOp = -1;
+  let leve = 0, basDispo = 0;   // montée du buste (px écran) pour que le dock ou la couronne ne cachent pas le visage
+  const reduit = matchMedia('(prefers-reduced-motion: reduce)');
+
+  let cibleRegard = [0, 0], regardTete = [0, 0], vitTete = [0, 0], regardYeux = [0, 0], vitYeux = [0, 0];
+  let pointeur = null, regardPilote = null, regardLibre = null, finRegardLibre = 0;
+  let sommeil = false, niveauSommeil = 0, surpriseDebut = -1, derniereActivite = 0, prochainRegard = 5500;
+  const activite = () => { derniereActivite = maintenantPage(); if (sommeil) eveiller(); };
+  const viser = (ev) => { pointeur = [ev.clientX * dpr, ev.clientY * dpr]; activite(); };
+  addEventListener('pointermove', viser, { passive: true });
+  addEventListener('pointerleave', () => { pointeur = null; });
+  addEventListener('pointercancel', () => { pointeur = null; });
+  let prochainClin = 2500, clinDebut = -1, clinDouble = false;
+  addEventListener('pointerdown', (ev) => { activite(); if (dansUi(ev)) return; viser(ev); clinDebut = maintenantPage(); });
+
+  // chargement : les 1,5 premières secondes de la vidéo (montée depuis le bas, pose, yeux, opacité, flou)
+  const INTRO = 1.5, RELAIS = 1.1;
+  let debut = -1;
+  let phaseEtoile = 0, rotEtoile = 0;
+  function dormir() { sommeil = true; regardPilote = null; }
+  function eveiller() { sommeil = false; derniereActivite = maintenantPage(); choisirEmotion('neutre'); }
+  function surprendre() { surpriseDebut = maintenantPage(); }
+  function regarder(element) {
+    if (!element?.getBoundingClientRect) return;
+    const r = element.getBoundingClientRect();
+    regardPilote = [(r.left + r.width / 2) * dpr, (r.top + r.height / 2) * dpr];
+    finRegardLibre = maintenantPage() + 1800;
+  }
+
+  // ---------- forme compacte ----------
+  // Une partie s'ouvre : Williams se ramasse en boule (le cou et les épaules rentrent sous la tête, la tête s'arrondit)
+  // et file dans le coin ; le panneau prend la place à mesure qu'elle se libère. 600 ms. Fermeture : l'inverse.
+  // b : forme (0 buste, 1 boule) ; e : trajet (0 au centre, 1 dans le coin) ; k : échelle (trajet avec un léger dépassement)
+  const RAYON_BOULE = 165, CENTRE_BOULE = 360, DUREE_PASSAGE = 600;
+  let passage = { vers: 0, t0: -1e9, b0: 0, e0: 0, k0: 0 }, bP = 0, eP = 0, kP = 0, fonduP = 1;
+
+  let avant = 0;
+  function boucle(tReel) {
+    const dtReel = Math.min(50, Math.max(0, tReel - reelAvant)); reelAvant = tReel;
+    // contrôles et bandes de preuve : window.__pas fige l'horloge (0) ou l'avance d'un pas exact à l'image suivante
+    if (window.__pas != null) { horloge += window.__pas; window.__pas = 0; } else horloge += dtReel * window.__vitesse;
+    const maintenant = horloge;
+    if (debut < 0) debut = maintenant;
+    const dt = Math.min(0.05, (maintenant - avant) / 1000); avant = maintenant;
+    const W = Math.round(innerWidth * dpr), H = Math.round(innerHeight * dpr);   // l'écran, même quand le canvas est réduit à la boule
+    const mouvementNaturel = !reduit.matches;
+    if (maintenant - derniereActivite > 180000) sommeil = true;
+    if (mouvementNaturel && !sommeil && maintenant > prochainRegard) {
+      regardLibre = [W * (0.28 + Math.random() * 0.44), H * (0.2 + Math.random() * 0.42)];
+      finRegardLibre = maintenant + 1800 + Math.random() * 1800;
+      prochainRegard = maintenant + 3500 + Math.random() * 6500;
+    }
+    if (maintenant > finRegardLibre) { regardPilote = null; regardLibre = null; }
+    niveauSommeil += ((sommeil ? 1 : 0) - niveauSommeil) * (1 - Math.exp(-dt * (sommeil ? 0.7 : 1.8)));
+    // respiration : 4,6 s par cycle, plus lente et plus ample dans le sommeil
+    const respiration = mouvementNaturel ? 1 + (0.011 * (1 - niveauSommeil) + 0.006 * niveauSommeil) * Math.sin(maintenant * (0.00135 - niveauSommeil * 0.00055)) : 1;
+
+    // ---- sentiment courant, rejoint en 560 ms ; geste en cours par-dessus ----
+    const cibleE = { ...NEUTRE, ...EMOTIONS[emotion][1] };
+    const palCible = (cibleE.pal || PAL.calme).flat();
+    if (passageE) {
+      const u = borne((maintenant - passageE.t0) / (reduit.matches ? 250 : DUREE_SENTIMENT));
+      const kG = reduit.matches ? u : rebond(u), kC = reduit.matches ? u : doux(u);
+      // l'endroit où poussent les piquants (crâne, crête, flammes) se décide AVANT qu'ils poussent, et ne se relâche
+      // qu'APRÈS qu'ils se sont rétractés : sinon la longueur nouvelle s'applique d'abord partout, en hérisson
+      const kP = Math.min(1, kG), avant = 1 - Math.pow(1 - kP, 8), apres = Math.pow(kP, 8);
+      for (const c in etatE) etatE[c] = passageE.de[c] + (cibleE[c] - passageE.de[c]) * (GEOMETRIE.has(c) ? kG : PLACE.has(c) ? (cibleE[c] > passageE.de[c] ? avant : apres) : kC);
+      for (let i = 0; i < 9; i++) palE[i] = passageE.palDe[i] + (palCible[i] - passageE.palDe[i]) * kC;
+      if (u >= 1) passageE = null;
+    } else {
+      for (const c in etatE) etatE[c] = cibleE[c];
+      for (let i = 0; i < 9; i++) palE[i] = palCible[i];
+    }
+    const x = { ...etatE }; let clinA = 0, suiviA = 1;
+    if (action) {
+      const [, duree, f] = ACTIONS[action.cle], u = (maintenant - action.t0) / 1000 / duree;
+      if (u >= 1) { action.bouton.classList.remove('joue'); action = null; }
+      else {
+        const env = lisse(0, 0.15, u) * (1 - lisse(0.82, 1, u)), d = f(u, env);
+        for (const c in d) if (c in x) x[c] += d[c];
+        clinA = d.clin || 0; suiviA = 1 - env;
+      }
+    }
+    // Réfléchir : l'animation du logo d'origine (vague autour de l'étoile, rotation lente), la tête qui se tourne vers
+    // le haut ; le buste reste entier. Mouvement réduit : seule la couleur glisse vers celle de Curieux, puis revient.
+    let pal = palE;
+    if (reflechirDebut >= 0) {
+      const u = (maintenant - reflechirDebut) / reflechirDuree;
+      if (u >= 1) reflechirDebut = -1;
+      else {
+        const r = lisse(0, 0.14, u) * (1 - lisse(0.86, 1, u));
+        if (reduit.matches) { const pc = PAL.curieux.flat(); pal = palE.map((v, i) => v + (pc[i] - v) * 0.6 * r); x.mel = Math.max(x.mel, 0.7 * r); }
+        else { x.pensif = Math.max(x.pensif, r); x.lg = Math.max(x.lg, r); x.la += 0.24 * r; x.ta += 0.17 * r; x.ro -= 0.1 * r; x.ox += 12 * r; x.oy -= 10 * r; x.pau = Math.max(x.pau, 0.18 * r); x.suivi *= 1 - 0.7 * r; }
+      }
+    }
+
+    // ---- place au repos : ordinateur, le buste d'origine posé en bas ; téléphone, centré entre le haut et le dock ----
+    const c = ui.cadre();
+    const debout = !c.large && H > W;
+    let s0, ty0;
+    if (debout) {
+      const haut = 76 * dpr; basDispo += (ui.haut() * dpr - 16 * dpr - basDispo) * (basDispo ? 1 - Math.exp(-dt * 6) : 1);
+      const bas = basDispo;
+      s0 = Math.min(0.94 * W / 831, (bas - haut) / 1000) * val('taille') / 100 * respiration;
+      ty0 = (haut + bas) / 2 - (134 + 1000 / 2) * s0;
+    } else {
+      s0 = Math.min(W / 1100, H / 1000) * val('taille') / 100 * respiration;
+      // le buste monte juste assez pour que le menton passe au-dessus du dock ou de la couronne, sans que le crâne
+      // remonte à moins de 48 px du haut
+      const besoin = Math.max(0, Math.min(H - 1080 * s0 + 650 * s0 + 16 * dpr - ui.haut() * dpr, H - 1080 * s0 + 134 * s0 - 48 * dpr));
+      leve += (besoin - leve) * (1 - Math.exp(-dt * 6));
+      ty0 = H - 1080 * s0 - leve;
+    }
+    ty0 += x.affaisse * 24 * s0;   // Abattu : tête et épaules s'enfoncent
+    ty0 = Math.max(ty0, 14 * dpr - (134 - Math.max(0, x.pL)) * s0);   // une crête ou des flammes restent dans l'écran
+    const tx0 = W / 2 - 799.5 * s0;
+
+    // ---- passage vers la boule et retour ----
+    const vers = c.partie ? 1 : 0;
+    if (vers !== passage.vers) passage = { vers, t0: maintenant, b0: bP, e0: eP, k0: kP };
+    const u = borne((maintenant - passage.t0) / DUREE_PASSAGE);
+    if (reduit.matches) {
+      // fondu enchaîné : le buste s'efface, la boule paraît à sa place (ou l'inverse)
+      const bascule = u >= 0.5 ? passage.vers : (passage.b0 > 0.5 ? 1 : 0);
+      bP = eP = kP = bascule; fonduP = u >= 1 ? 1 : Math.abs(1 - 2 * u);
+    } else if (vers) {
+      bP = passage.b0 + (1 - passage.b0) * doux(borne(u / 0.75));
+      eP = passage.e0 + (1 - passage.e0) * sortie(borne((u - 0.1) / 0.9));
+      kP = passage.k0 + (1 - passage.k0) * rebond(borne((u - 0.1) / 0.9));
+      fonduP = 1;
+    } else {
+      // la boule quitte d'abord le coin, puis grandit en route (sinon elle déborde de l'écran et mord le panneau)
+      eP = passage.e0 * (1 - sortie(borne(u / 0.8)));
+      kP = passage.k0 * (1 - rebond(borne((u - 0.15) / 0.85)));
+      bP = passage.b0 * (1 - doux(borne((u - 0.25) / 0.75)));
+      fonduP = 1;
+    }
+    // la boule : son rayon à l'écran (px CSS) compte les piquants, pour qu'une crête reste dans le coin
+    const Lb = Math.max(0, x.pL) * (x.pX > 0.5 || x.fl > 0.5 ? 0.6 : 0.45);
+    const sB = c.boule.r * dpr / (RAYON_BOULE + Lb) * respiration;
+    const P0 = [tx0 + 799.5 * s0, ty0 + CENTRE_BOULE * s0], P1 = [c.boule.x * dpr, c.boule.y * dpr];
+    const s = Math.pow(s0, 1 - kP) * Math.pow(sB, kP);
+    // téléphone : la boule gagne la colonne de gauche avant de monter, elle passe sous le coin de la rangée d'onglets
+    const eX = c.large ? eP : 1 - Math.sign(1 - eP) * Math.pow(Math.abs(1 - eP), 1.8);
+    const centreB = [P0[0] + (P1[0] - P0[0]) * eX, P0[1] + (P1[1] - P0[1]) * eP];
+    let contenu = [s, centreB[0] - 799.5 * s, centreB[1] - CENTRE_BOULE * s];
+    // bord de la silhouette (px CSS) : le panneau s'y arrête. Tête ou boule, plus les piquants ; corps réduit vers le menton.
+    {
+      const kb = 1 - bP, ancre = 568 + (520 - 568) * bP;
+      const demiTete = 159 + (RAYON_BOULE - 159) * bP + Math.max(0, x.pL) * 0.6 + 14;
+      const demiCorps = 416 * kb + Math.max(0, x.pL) * 0.75 * kb;
+      const basTete = 588 + (CENTRE_BOULE + RAYON_BOULE - 588) * bP + 10;
+      const basCorps = kb > 0.004 ? ancre + (1160 - ancre) * kb : 0;
+      ui.pousser({
+        droite: (contenu[1] + (799.5 + Math.max(demiTete, demiCorps)) * s) / dpr,
+        bas: (contenu[2] + Math.max(basTete, basCorps) * s) / dpr,
+        avancement: eP,
+      });
+      ui.placerBoule(centreB[0] / dpr, centreB[1] / dpr, c.boule.r, bP > 0.9 && eP > 0.9);   // zone de clic : le rayon prévu, fixe
+      const cleAura = pal.map((v) => Math.round(v * 255)).join(' ') + c.boule.x + ',' + c.boule.y;
+      if (cleAura !== auraCle) {
+        auraCle = cleAura;
+        const rgb = (i) => pal.slice(i, i + 3).map((v) => Math.round(v * 255)).join(' ');
+        aura.style.setProperty('--a1', rgb(0)); aura.style.setProperty('--a2', rgb(3)); aura.style.setProperty('--a3', rgb(6));
+        aura.style.setProperty('--bx', c.boule.x + 'px'); aura.style.setProperty('--by', c.boule.y + 'px'); aura.style.setProperty('--br', c.boule.r + 'px');
+      }
+      const opAura = Math.round(eP * eP * 1000) / 1000;
+      if (opAura !== auraOp) { auraOp = opAura; aura.style.opacity = String(opAura); }
+    }
+
+    const teteEcran = [contenu[1] + 799.5 * s, contenu[2] + 380 * s];   // le regard vise depuis la tête, où qu'elle soit
+    const temps = reduit.matches ? 0 : maintenant / 1000;   // flux de couleur et piquants immobiles si le mouvement est réduit
+    const pointRegard = regardPilote || pointeur || regardLibre;
+    if (document.getElementById('suivre').checked && pointRegard) {
+      const p = x.suivi * suiviA;
+      cibleRegard = [p * Math.max(-1, Math.min(1, (pointRegard[0] - teteEcran[0]) / (W * 0.45))), p * Math.max(-1, Math.min(1, (pointRegard[1] - teteEcran[1]) / (H * 0.45)))];
+    } else cibleRegard = [0, 0];
+    // regard : les yeux partent d'abord (ressort vif, 0,2 s), la tête suit (ressort amorti, 0,5 s)
+    for (let i = 0; i < 2; i++) {
+      const kY = 280, aY = kY * (cibleRegard[i] - regardYeux[i]) - 2 * Math.sqrt(kY) * vitYeux[i];
+      vitYeux[i] += aY * dt; regardYeux[i] += vitYeux[i] * dt;
+      const kT = 48, aT = kT * (cibleRegard[i] - regardTete[i]) - 2 * Math.sqrt(kT) * vitTete[i];
+      vitTete[i] += aT * dt; regardTete[i] += vitTete[i] * dt;
+    }
+    const amortiB = 1 - 0.7 * bP;   // sur la boule, le regard tourne à peine : la boule ne roule pas sur elle-même
+    const lacet = regardTete[0] * 0.6 * amortiB, tangage = -regardTete[1] * 0.35 * amortiB, roulis = -lacet * 0.08;   // amplitudes de la vidéo
+    // clignements : toutes les 2,5 à 6 s, parfois doublés
+    if (document.getElementById('auto').checked && maintenant > prochainClin) {
+      clinDebut = maintenant; clinDouble = Math.random() < 0.2; prochainClin = maintenant + 2500 + Math.random() * 3500;
+    }
+    let clin = 0;
+    if (clinDebut >= 0) {
+      const v = (maintenant - clinDebut) / 1000, un = (w) => (w < 0 ? 0 : w < 0.07 ? w / 0.07 : w < 0.22 ? 1 - (w - 0.07) / 0.15 : 0);
+      clin = Math.max(un(v), clinDouble ? un(v - 0.28) : 0);
+      if (v > (clinDouble ? 0.5 : 0.22)) clinDebut = -1;
+    }
+    const micro = mouvementNaturel && !sommeil ? 1 : 0;
+    const surprise = surpriseDebut >= 0 && maintenant - surpriseDebut < 650 ? Math.sin((maintenant - surpriseDebut) / 650 * Math.PI) : 0;
+    // Calme : la tête tourne et s'incline doucement d'elle-même (périodes de 6 à 11 s)
+    const bal = x.balance * micro;
+    let pose = [
+      lacet + x.la + micro * 0.016 * Math.sin(maintenant / 2700 + 0.7) + bal * 0.075 * Math.sin(maintenant / 1700) + surprise * 0.08,
+      tangage + x.ta + micro * 0.011 * Math.sin(maintenant / 3400 + 1.2) + bal * 0.04 * Math.sin(maintenant / 1350 + 1.1) - surprise * 0.06,
+      roulis + x.ro + micro * 0.016 * Math.sin(maintenant / 4100) + bal * 0.03 * Math.sin(maintenant / 1900 + 2.3),
+      0,
+      x.dy + micro * 2.2 * Math.sin(maintenant / 4200) - surprise * 5,
+    ];
+    let yeux = [Math.max(val('lEyeBlink') / 100, clin, clinA), Math.max(val('rEyeBlink') / 100, clin), Math.max(val('smileEyes') / 100, Math.min(1, x.so))];
+    yeux = yeux.map((v) => Math.min(1, v + niveauSommeil));
+    // logo « pensif » : vague de 1,6 s autour de l'étoile, respiration au même rythme, rotation lente (un tour en 8 s) ;
+    // hors de « pensif », la rotation revient au douzième de tour le plus proche, où l'étoile retrouve le logo exact
+    if (mouvementNaturel) phaseEtoile = (phaseEtoile + dt / 1.6) % 1;
+    rotEtoile += dt * 0.8 * x.pensif;
+    if (x.pensif < 0.5) rotEtoile += (Math.round(rotEtoile / (TAU / 12)) * (TAU / 12) - rotEtoile) * (1 - Math.exp(-dt * 5));
+    const logoE = logo && x.lg > 0.01 ? [logo[0], logo[1], logo[2] * x.lg * (1 + 0.06 * x.pensif * Math.sin(TAU * phaseEtoile)), 1] : null;
+    let opacite = fonduP, flou = [0, 0, W / 2, H / 2, 0];
+    const ti = (maintenant - debut) / 1000;
+    if (ti < INTRO && !reduit.matches) {   // mouvement réduit : pas de montée, pose finale d'emblée
+      const e = F.etat(ti), w = lisse(RELAIS, INTRO, ti);
+      contenu = [s * e.contenu[0], contenu[1] + s * e.contenu[1], contenu[2] + s * e.contenu[2]];
+      pose = pose.map((v, i) => e.pose[i] + (v - e.pose[i]) * w);
+      yeux = yeux.map((v, i) => e.yeux[i] + (v - e.yeux[i]) * w);
+      opacite = e.opacite; flou = [e.flou[0] * s, 0, W / 2, H / 2, 40 * s];
+    }
+    const halo = [0.42 * val('glow') / 75, Math.max(0.5, 6.5 * val('glowWidth') / 50)];
+    // regard en avance sur la tête, et les yeux qui remontent un peu sur la boule
+    const decalYeux = [x.ox + (regardYeux[0] - regardTete[0]) * 16, x.oy + (regardYeux[1] - regardTete[1]) * 12 - 30 * bP];
+    const boule = [1 - bP, bP, 568 + (520 - 568) * bP, RAYON_BOULE];
+    // au repos, rien ne bouge entre deux images : ne pas redessiner épargne le processeur graphique
+    const etat = [W, H, ...contenu, ...pose, ...yeux, ...halo, opacite, ...flou, ...(logoE || [0, 0, 0, 0]), x.ex, x.ey, x.pau, x.pente,
+      x.pensif > 1e-3 ? phaseEtoile : 0, x.pensif, rotEtoile, ...decalYeux, temps, ...pal, x.mel, x.flux, x.lum, x.pL, x.pD, x.pC, x.pX,
+      x.po, x.fl, x.co, x.pa, x.bw, x.bs, x.bz, x.br, ...boule];
+    // panneau posé : le canvas se réduit à la boule. Le verre du panneau n'a plus, derrière lui, un fond qui change à
+    // chaque image (la respiration, les clignements) : son filtre n'est plus recalculé, l'image tient en 16 ms.
+    const petit = Boolean(c.partie) && bP > 0.999 && eP > 0.999 && fonduP >= 1 && ti >= INTRO;
+    let region = [0, 0, W, H];
+    if (petit) {
+      const rr = Math.ceil(c.boule.r * dpr * (RAYON_BOULE + Math.max(0, x.pL) * 1.1 + 30) / (RAYON_BOULE + Lb) / 16) * 16;
+      region = [Math.max(0, Math.round(centreB[0] - rr)), Math.max(0, Math.round(centreB[1] - rr)), Math.min(W, Math.round(centreB[0] + rr)), Math.min(H, Math.round(centreB[1] + rr))];
+    }
+    if (region.join(',') !== canvasCle) { canvasCle = region.join(','); poserCanvas(region, petit); dernier = null; }
+    if (window.__forcer) for (const [k, v] of Object.entries(window.__forcer)) x[k] = v;   // contrôles : une image sans piquants, sans collier
+    if (window.__forcer || !dernier || etat.some((v, i) => Math.abs(v - dernier[i]) > 1e-4)) {
+      dernier = window.__forcer ? null : etat;
+      // géométrie pour les contrôles : écran = t + modèle × s (px du canvas), et l'état de la forme compacte
+      window.__williams = { s: contenu[0], tx: contenu[1], ty: contenu[2], boule: bP, trajet: eP, pose: pose.slice(), decalYeux: decalYeux.slice() };
+      P.rendre({
+        region, echelle: 1, vue: region, contenu, pose, yeux,
+        halo, rim: Film.REGLAGES.rim, fondu: Film.REGLAGES.fondu,
+        opacite, repere: null, ui: null, coins: null, flou, fond: [1, 1, 1], logo: logoE,
+        forme: [x.ex, x.ey, x.pau, x.pente], etoile: [phaseEtoile, x.pensif, rotEtoile], decalYeux,
+        palette: [pal.slice(0, 3), pal.slice(3, 6), pal.slice(6, 9)], melange: x.mel, temps, flux: x.flux, lum: x.lum,
+        piquants: [x.pL, x.pD, x.pC, x.pX], aspect: [x.po, x.fl, x.co, x.pa], brins: [x.bw, x.bs, x.bz, x.br],
+        boule,
+      });
+      window.__apresRendu?.(canvas, maintenant);
+    }
+    requestAnimationFrame(boucle);
+  }
+  window.Williams = {
+    emotion: choisirEmotion,
+    action: jouerAction,
+    regarder,
+    surprendre,
+    partie: (nom) => ui.ouvrirPartie(nom),
+    fermer: () => ui.fermerPartie(),
+    agent: (nom, etat) => ui.agent(nom, etat),
+    notifier: (texte) => { ui.notifier(texte); regarder(ui.notice()); },
+    reflechir,
+    dormir,
+    reveiller: eveiller,
+    etat: () => ({ emotion, sommeil, regardPilote: Boolean(regardPilote), reflechit: reflechirDebut >= 0 }),
+  };
+  window.dispatchEvent(new Event('williams:ready'));
+  requestAnimationFrame((t) => { reelAvant = t; boucle(t); });
+})();
+</script>
+</body>
+</html>

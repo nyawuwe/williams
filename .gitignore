@@ -1,0 +1,21 @@
+# Déploiement local
+.vercel/
+
+# Variables et secrets locaux
+.env
+.env.*
+
+# Journaux et fichiers temporaires
+*.log
+*.tmp
+*.temp
+
+# Fichiers système
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Dépendances et productions éventuelles
+node_modules/
+dist/
+build/
