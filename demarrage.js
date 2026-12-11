@@ -215,6 +215,8 @@
   // b : forme (0 buste, 1 boule) ; e : trajet (0 au centre, 1 dans le coin) ; k : échelle (trajet avec un léger dépassement)
   const RAYON_BOULE = 165, CENTRE_BOULE = 360, DUREE_PASSAGE = 600;
   let passage = { vers: 0, t0: -1e9, b0: 0, e0: 0, k0: 0 }, bP = 0, eP = 0, kP = 0, fonduP = 1;
+  // Réglages sur grand écran : le buste glisse dans la place libre à côté du panneau (aP : 0 au centre, 1 posé là)
+  let aP = 0, scene = null;
 
   let avant = 0;
   function boucle(tReel) {
@@ -293,12 +295,23 @@
       leve += (besoin - leve) * (1 - Math.exp(-dt * 6));
       ty0 = H - 1080 * s0 - leve;
     }
+    let cx0 = W / 2;
+    if (c.atelier) scene = c.atelier;
+    aP = reduit.matches ? (c.atelier ? 1 : 0) : aP + ((c.atelier ? 1 : 0) - aP) * (1 - Math.exp(-dt * 7));
+    if (aP < 1e-3) aP = 0;
+    if (scene && aP > 0) {
+      // en grand dans la place libre : les épaules y tiennent (832 de large, un peu de marge), la crête reste à
+      // 40 px du haut, le buste repose en bas de l'écran comme au repos sur l'ordinateur (le dock est caché)
+      const L = scene.x * dpr, R = (scene.x + scene.w) * dpr;
+      const sA = Math.max(0.05, Math.min((R - L) / 900, (H - 40 * dpr) / 960)) * val('taille') / 100 * respiration;
+      s0 += (sA - s0) * aP; ty0 += (H - 1080 * sA - ty0) * aP; cx0 += ((L + R) / 2 - cx0) * aP;
+    }
     ty0 += x.affaisse * 24 * s0;   // Abattu : tête et épaules s'enfoncent
     ty0 = Math.max(ty0, 14 * dpr - (134 - Math.max(0, x.pL)) * s0);   // une crête ou des flammes restent dans l'écran
-    const tx0 = W / 2 - 799.5 * s0;
+    const tx0 = cx0 - 799.5 * s0;
 
     // ---- passage vers la boule et retour ----
-    const vers = c.partie ? 1 : 0;
+    const vers = c.partie && !c.atelier ? 1 : 0;
     if (vers !== passage.vers) passage = { vers, t0: maintenant, b0: bP, e0: eP, k0: kP };
     const u = borne((maintenant - passage.t0) / DUREE_PASSAGE);
     if (reduit.matches) {
@@ -336,7 +349,7 @@
       ui.pousser({
         droite: (contenu[1] + (799.5 + Math.max(demiTete, demiCorps)) * s) / dpr,
         bas: (contenu[2] + Math.max(basTete, basCorps) * s) / dpr,
-        avancement: eP,
+        avancement: Math.max(eP, aP),   // la navigation paraît aussi quand le buste est posé à côté des Réglages
       });
       ui.placerBoule(centreB[0] / dpr, centreB[1] / dpr, c.boule.r, bP > 0.9 && eP > 0.9);   // zone de clic : le rayon prévu, fixe
       const cleAura = pal.map((v) => Math.round(v * 255)).join(' ') + c.boule.x + ',' + c.boule.y;

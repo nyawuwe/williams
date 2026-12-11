@@ -74,6 +74,7 @@
   // hauteur de la bande des notifications au-dessus du panneau ; téléphone : hauteur de la rangée de la boule
   const BOULE = { ordi: { x: 74, y: 72, r: 44 }, tel: { x: 38, y: 40, r: 26 } };
   const COLONNE = 148, BANDE = 72, MARGE = 24, RANGEE_TEL = 80, MARGE_TEL = 8;
+  const ATELIER_MIN = 1000;   // largeur (px CSS) à partir de laquelle les Réglages gardent Williams en grand
 
   // ---------- verre blanc : arête qui réfracte sur 24 px, centre pur à peine adouci, légère teinte blanche ----------
   // Chaque élément de verre reçoit son filtre, à sa taille : quatre bandes de 24 px posées au pixel près le long de ses
@@ -172,6 +173,84 @@
   // ---------- source unique : démonstration sur le web, cœur Faucon dans l'APK ----------
   const SOURCE = global.SourceWilliams.active;
   const REEL = SOURCE.mode === 'faucon';
+
+  // ---------- message vocal : un seul geste, à l'accueil comme dans la discussion ----------
+  // Maintenir enregistre, glisser le pouce loin du bouton annule (comme WhatsApp), relâcher envoie. Une interruption
+  // du système (pointercancel : appel, geste de navigation, application quittée) annule toujours, n'envoie jamais.
+  // Clavier et lecteur d'écran (activation sans doigt posé) : une activation commence, la suivante envoie, Échap annule.
+  // signaler(texte) : retour à l'utilisateur ; donnees() : destinataire et citation ; envoye(m) : la bulle partie.
+  const SEUIL_ANNULATION = 80;
+  const branchesVocal = new Set();
+  // aide (facultative) : rappel du geste, affiché quand l'enregistrement commence sous le doigt
+  function brancherVocal(bouton, { signaler, donnees = () => ({}), envoye = () => {}, aide = '' }) {
+    const libelle = bouton.getAttribute('aria-label');
+    let mode = null, pid = null, departX = 0, dernierAppui = -Infinity;   // mode : null, 'maintien' ou 'bascule'
+    const remettre = () => {
+      mode = null; pid = null;
+      bouton.classList.remove('enregistre', 'annulation');
+      bouton.setAttribute('aria-label', libelle);
+    };
+    const commencer = () => {
+      try { SOURCE.commencerVocal(donnees()); }
+      catch (erreur) { signaler(erreur.message); return false; }
+      bouton.classList.add('enregistre');
+      navigator.vibrate?.(10);
+      return true;
+    };
+    const finir = (annuler, raison) => {
+      if (!mode) return;
+      annuler = annuler || bouton.classList.contains('annulation');
+      remettre();
+      try {
+        const r = SOURCE.terminerVocal(annuler);
+        if (r.annulee) signaler(raison || (annuler ? 'Message vocal annulé.' : 'Message vocal trop court, annulé.'));
+        else { signaler('Message vocal envoyé.'); if (r.m) envoye(r.m); }
+      } catch (erreur) { signaler(raison || erreur.message); }
+    };
+    bouton.addEventListener('pointerdown', (ev) => {
+      dernierAppui = ev.timeStamp;
+      if (mode === 'bascule') { ev.preventDefault(); finir(false); return; }
+      if (mode || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
+      ev.preventDefault();
+      if (!commencer()) return;
+      mode = 'maintien'; pid = ev.pointerId; departX = ev.clientX;
+      if (aide) signaler(aide);
+      try { bouton.setPointerCapture(ev.pointerId); } catch (e) { /* pointeur déjà relâché */ }
+    });
+    bouton.addEventListener('pointermove', (ev) => {
+      if (mode !== 'maintien' || ev.pointerId !== pid) return;
+      const loin = Math.abs(ev.clientX - departX) > SEUIL_ANNULATION;
+      if (loin !== bouton.classList.contains('annulation')) { bouton.classList.toggle('annulation', loin); navigator.vibrate?.(10); }
+    });
+    bouton.addEventListener('pointerup', (ev) => { dernierAppui = ev.timeStamp; if (mode === 'maintien' && ev.pointerId === pid) finir(false); });
+    const interrompre = (ev) => { dernierAppui = ev.timeStamp; if (mode === 'maintien' && ev.pointerId === pid) finir(true, 'Message vocal annulé.'); };
+    bouton.addEventListener('pointercancel', interrompre);
+    bouton.addEventListener('lostpointercapture', interrompre);
+    bouton.addEventListener('contextmenu', (ev) => ev.preventDefault());   // l'appui long est le geste lui-même
+    // activation sans doigt posé (clavier, lecteur d'écran) : aucun évènement de pointeur juste avant ce clic
+    bouton.addEventListener('click', (ev) => {
+      if (mode === 'maintien' || ev.timeStamp - dernierAppui < 1000) return;
+      if (mode === 'bascule') { finir(false); return; }
+      if (!commencer()) return;
+      mode = 'bascule'; bouton.setAttribute('aria-label', 'Envoyer le message vocal');
+      signaler('Enregistrement en cours. Activez à nouveau le bouton pour envoyer, ou Échap pour annuler.');
+    });
+    bouton.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && mode === 'bascule') { ev.preventDefault(); ev.stopPropagation(); finir(true, 'Message vocal annulé.'); }
+    });
+    const branche = {
+      // l'application passe en arrière-plan : on arrête ici aussi (le pont abandonne de son côté, voir evenementVocal)
+      cacher: () => finir(true, 'Message vocal annulé.'),
+      // le pont a déjà abandonné l'enregistrement : il n'y a plus rien à arrêter, seulement l'affichage à remettre
+      abandonne: (message) => { if (!mode) return; remettre(); signaler(message || 'Message vocal annulé.'); },
+    };
+    branchesVocal.add(branche);
+    return branche;
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) for (const b of branchesVocal) b.cacher(); });
+  function evenementVocal(e) {
+    if (e?.type === 'vocal' && e.etat === 'annule') for (const b of branchesVocal) b.abandonne(e.message);
+  }
   const AGENT_ICONES = { recherche: I.recherche, redaction: I.redaction, code: I.code, agenda: I.agenda,
     kevin: I.redaction, techlead: I.redaction, releve: I.agenda, agy: I.code, garde: I.recherche,
     humain: I.redaction, techleadFamille: I.redaction, session: I.code, prime: I.code };
@@ -248,8 +327,17 @@
     // ---------- géométrie ----------
     // ordinateur : la colonne de gauche porte la boule et la navigation, la bande du haut les notifications ;
     // téléphone : la rangée du haut porte la boule et les onglets, le panneau prend tout l'écran dessous
+    // Réglages sur grand écran : Williams garde son buste, en grand, dans la place libre entre la navigation et le
+    // panneau, qui devient une colonne à droite. On règle ce qu'on voit, au lieu de le régler sur une boule.
+    const enAtelier = (c) => c === 'reglages' && large() && innerWidth >= ATELIER_MIN;
+    // ---------- état ----------   (déclaré avant la géométrie : la forme du panneau dépend de la partie ouverte)
+    let partie = null, statutConv = 'repos', fermeture = false;
     function rectCible() {
       const W = innerWidth, H = innerHeight;
+      if (enAtelier(partie)) {
+        const w = Math.round(Math.min(460, Math.max(360, (W - COLONNE - MARGE) * 0.36)));
+        return { x: W - MARGE - w, y: BANDE, w, h: H - BANDE - MARGE, r: 28 };
+      }
       if (large()) return { x: COLONNE, y: BANDE, w: W - COLONNE - MARGE, h: H - BANDE - MARGE, r: 28 };
       return { x: MARGE_TEL, y: RANGEE_TEL, w: W - 2 * MARGE_TEL, h: H - RANGEE_TEL - MARGE_TEL, r: 24 };
     }
@@ -259,6 +347,7 @@
       Object.assign(vue.style, { left: px(cible.x), top: px(cible.y), width: px(cible.w), height: px(cible.h), borderRadius: px(cible.r) });
       rail.dataset.forme = large() ? 'colonne' : 'rangee';
       boule.dataset.forme = rail.dataset.forme;
+      vue.toggleAttribute('data-atelier', enAtelier(partie));
     }
     // ---------- panneau morphique : il grandit depuis le bouton touché et s'y referme (comme sur l'ordinateur) ----------
     // poserVue() pose déjà la forme de repos (cible) ; morpher() rejoue juste, par-dessus, une transition de forme
@@ -285,8 +374,6 @@
     poserVue();
     const dockRepos = () => ({ x: innerWidth / 2 - DOCK.l / 2, y: innerHeight - (large() ? 46 : 38) - DOCK.h, w: DOCK.l, h: DOCK.h });
 
-    // ---------- état ----------
-    let partie = null, statutConv = 'repos', fermeture = false;
     // Comme la 2.4.1 : tant que Poste reste ouvert et que le poste est lié en direct, un nouveau relevé toutes les
     // 5 s. Le téléphone n'en lance jamais deux à la fois ; la minuterie s'arrête d'elle-même quand la vue se ferme.
     let sondePoste = 0;
@@ -342,7 +429,9 @@
       if (!partie && !fermeture) return;
       if (reduit.matches) return;   // mouvement réduit : fondus seulement (voir afficher et fermer)
       const ordi = large();
-      const dx = ordi ? Math.max(0, b.droite + 20 - cible.x) : 0;
+      // Réglages sur grand écran : le buste reste à côté du panneau, qui ne recule pas devant lui (agrandi par le
+      // curseur Taille, il passe derrière le verre)
+      const dx = ordi && !(enAtelier(partie) && !fermeture) ? Math.max(0, b.droite + 20 - cible.x) : 0;
       const dy = ordi ? 0 : Math.max(0, b.bas + 12 - cible.y);
       const part = ordi ? dx / cible.w : dy / cible.h;   // part du panneau encore repoussée
       const o = 1 - lisse(0.04, 0.32, part);
@@ -388,8 +477,11 @@
       basEl.dataset.masque = 'true'; basEl.inert = true; delete basEl.dataset.retour;
       rail.inert = false; rail.dataset.visible = 'true';
       if (deja) {
-        // panneau déjà ouvert : seul le contenu change
-        if (!reduit.matches) corps(c).animate({ opacity: [0, 1], transform: ['translate3d(0, 8px, 0)', 'none'] }, { duration: 260, easing: 'cubic-bezier(.3,1.25,.5,1)' });
+        // panneau déjà ouvert : seul le contenu change, sauf en entrant dans les Réglages ou en en sortant sur grand
+        // écran, où le panneau change de forme (colonne à droite, ou toute la place)
+        const avant = cible; poserVue();
+        if (avant.x !== cible.x || avant.w !== cible.w) morpher(avant, cible, true);
+        else if (!reduit.matches) corps(c).animate({ opacity: [0, 1], transform: ['translate3d(0, 8px, 0)', 'none'] }, { duration: 260, easing: 'cubic-bezier(.3,1.25,.5,1)' });
       } else {
         dernierOrigine = origine || dock;
         const de = rectDe(dernierOrigine);
@@ -440,36 +532,9 @@
     // ---------- commandes ----------
     rond.addEventListener('click', () => { ouvrirCouronne(!estOuverte()); if (estOuverte()) pastilles[0].focus({ preventScroll: true }); });
     texte.addEventListener('click', () => afficher('discussion', texte));
-    // message vocal depuis l'accueil : maintenir le micro enregistre, glisser le pouce loin du bouton annule
-    // (comme WhatsApp), relâcher envoie. Nouveau dans cette version : la 2.4.1 n'enregistrait pas elle-même.
-    if (micro) {
-      const SEUIL_ANNULATION = 80;
-      let pidVocal = null, departXVocal = 0, enregistre = false;
-      micro.addEventListener('pointerdown', (ev) => {
-        if (pidVocal !== null) return;
-        pidVocal = ev.pointerId; departXVocal = ev.clientX;
-        try { SOURCE.commencerVocal(); enregistre = true; micro.classList.add('enregistre'); }
-        catch (erreur) { pidVocal = null; notifier(erreur.message); }
-      });
-      micro.addEventListener('pointermove', (ev) => {
-        if (ev.pointerId !== pidVocal || !enregistre) return;
-        micro.classList.toggle('annulation', Math.abs(ev.clientX - departXVocal) > SEUIL_ANNULATION);
-      });
-      const relacherVocal = (ev) => {
-        if (ev.pointerId !== pidVocal) return;
-        const annuler = micro.classList.contains('annulation');
-        pidVocal = null;
-        micro.classList.remove('enregistre', 'annulation');
-        if (!enregistre) return;
-        enregistre = false;
-        try {
-          const r = SOURCE.terminerVocal(annuler);
-          notifier(r.annulee ? (annuler ? 'Message vocal annulé.' : 'Message vocal trop court, annulé.') : 'Message vocal envoyé.');
-        } catch (erreur) { notifier(erreur.message); }
-      };
-      micro.addEventListener('pointerup', relacherVocal);
-      micro.addEventListener('pointercancel', relacherVocal);
-    }
+    // message vocal depuis l'accueil : même geste que dans la discussion (brancherVocal, plus haut).
+    // Nouveau dans la 3.0 : la 2.4.1 n'enregistrait pas elle-même.
+    if (micro) brancherVocal(micro, { signaler: (t) => notifier(t, { signal: false }), envoye: (m) => global.Conversation?.ajouterEnvoye?.(m) });
     for (const p of pastilles) p.addEventListener('click', () => afficher(p.dataset.partie, p));
     for (const o of onglets) o.addEventListener('click', () => afficher(o.dataset.partie, o));
     vue.querySelector('.vue-fermer').addEventListener('click', () => fermer(true));
@@ -496,6 +561,7 @@
     const tete = vue.querySelector('.vue-tete');
     tete.addEventListener('pointerdown', (ev) => { if (!ev.target.closest('button')) glisse = ev.clientY; });
     addEventListener('pointerup', (ev) => { if (glisse !== null && ev.clientY - glisse > 64) fermer(false); glisse = null; });
+    addEventListener('pointercancel', () => { glisse = null; });   // geste repris par le système : rien à fermer
     addEventListener('resize', () => { poserVue(); });
 
     // ---------- confirmation sur place : un premier appui arme le bouton, le second confirme ----------
@@ -915,7 +981,8 @@
     // repos : en haut à droite (ordinateur), en haut au centre (téléphone) ; partie ouverte : dans la bande au-dessus
     // du panneau (ordinateur), ou à la place des onglets, le temps de la lire (téléphone)
     let finNotice = 0;
-    function notifier(texteNotice) {
+    // signal : la pastille Discussion prend le point « nouveau » ; pas pour un simple retour (vocal envoyé, erreur)
+    function notifier(texteNotice, { signal = true } = {}) {
       const ordi = large();
       notice.textContent = texteNotice;
       notice.dataset.place = partie ? (ordi ? 'bande' : 'rangee') : (ordi ? 'coin' : 'haut');
@@ -923,7 +990,7 @@
       if (partie && ordi) notice.style.left = px(Math.round(cible.x + cible.w / 2));
       rail.dataset.notice = notice.dataset.place === 'rangee' ? 'true' : 'false';
       notice.classList.add('visible');
-      pastilles[0].dataset.signal = 'nouveau'; if (partie !== 'discussion') onglets[0].dataset.signal = 'nouveau';
+      if (signal) { pastilles[0].dataset.signal = 'nouveau'; if (partie !== 'discussion') onglets[0].dataset.signal = 'nouveau'; }
       global.Williams?.surprendre?.();
       clearTimeout(finNotice);
       finNotice = setTimeout(() => { notice.classList.remove('visible'); rail.dataset.notice = 'false'; }, 4200);
@@ -954,7 +1021,9 @@
       partie: () => partie,
       contient: (el) => basEl.contains(el) || vue.contains(el) || voile.contains(el) || rail.contains(el) || el === boule,
       // géométrie pour placer Williams : le rectangle du panneau (px CSS), la boule visée
-      cadre: () => ({ large: large(), partie, panneau: cible, boule: large() ? BOULE.ordi : BOULE.tel }),
+      // atelier : la place du buste quand les Réglages sont ouverts sur grand écran (px CSS), sinon null
+      cadre: () => ({ large: large(), partie, panneau: cible, boule: large() ? BOULE.ordi : BOULE.tel,
+        atelier: enAtelier(partie) && !fermeture ? { x: COLONNE, w: Math.max(0, cible.x - 24 - COLONNE) } : null }),
       regler: (r) => Object.assign(reglage, r),
       // haut du dock au repos, ou de la couronne ouverte (px CSS), pour que le buste dégage le menton
       haut: () => dockRepos().y - (estOuverte() ? DESSUS_ARC : 0),
@@ -977,4 +1046,5 @@
   }
 
   global.Couronne = { monter, BOULE };
+  global.GesteVocal = { brancher: brancherVocal, evenement: evenementVocal };
 })(window);

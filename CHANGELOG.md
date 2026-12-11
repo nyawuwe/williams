@@ -4,6 +4,17 @@ Les versions de Williams pour Android, de la plus récente à la plus ancienne. 
 `v<version>` dans le dépôt et son APK signée dans les [Releases](https://github.com/nyawuwe/williams/releases).
 Le code de version Android croît d’une version à l’autre : c’est le premier argument de `mobile/construire-2.sh`.
 
+## 3.0.4 (11/12/2026, code de version 13)
+
+- Un vocal interrompu par le système (appel, geste) n’est plus envoyé ; l’envoi est vérifié dès le début de
+  l’enregistrement, et le micro se libère quand l’application passe en arrière-plan.
+- Le micro arrive aussi dans la discussion.
+- Chaque destinataire garde son brouillon ; Entrée pendant une saisie prédictive n’envoie plus.
+- « Messages plus anciens » ne saute ni ne double plus de message.
+- Un envoi réussi n’est plus remis dans le champ ; les actions sans effet ne sont plus proposées.
+- Accessibilité : actions d’un message joignables au lecteur d’écran, police du champ, réponse lue d’un seul tenant.
+- Les réglages montrent Williams en grand.
+
 ## 3.0.3 (11/12/2026, code de version 12)
 
 - Le vocal s’enregistre en mono, à 44,1 kHz et 96 kbit/s, au lieu de la qualité téléphonique de 8 kHz.

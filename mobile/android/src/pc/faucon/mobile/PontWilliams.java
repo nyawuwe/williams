@@ -112,7 +112,7 @@ public final class PontWilliams {
                 case "agents": return agents().toString();
                 case "envoyer": return envoyer(p).toString();
                 case "choisirPiece": return choisirPiece(p).toString();
-                case "commencerVocal": return commencerVocal().toString();
+                case "commencerVocal": return commencerVocal(p).toString();
                 case "terminerVocal": return terminerVocal(p).toString();
                 case "pretVisuel": activite.runOnUiThread(activite::pageDessinee); return new JSONObject().toString();
                 case "reagir": return reagir(p).toString();
@@ -260,47 +260,106 @@ public final class PontWilliams {
     private MediaRecorder enregistreur;
     private File fichierVocal;
     private long debutVocal;
+    private String vocalDestinataire, vocalCite;
     private static final long VOCAL_MIN_MS = 500;
 
-    private JSONObject commencerVocal() throws JSONException {
+    private JSONObject commencerVocal(JSONObject p) throws JSONException {
         if (activite.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            // refusé une fois : Android permet de redemander, au même geste ; refusé pour de bon : réglages
+            if (activite.peutDemanderMicro()) {
+                activite.runOnUiThread(activite::demanderMicro);
+                throw new IllegalStateException("Autorisez le micro, puis maintenez à nouveau le bouton.");
+            }
             throw new IllegalStateException("Autorisez le micro dans les réglages de l'application.");
         }
         if (enregistreur != null) throw new IllegalStateException("Un enregistrement est déjà en cours.");
+        // même contrôle qu'un envoi, mais AVANT d'enregistrer : hors ligne, en mode essai ou sans appairage, le
+        // message vocal serait enregistré pour rien puis perdu au relâchement
+        verifierEnvoiVocal();
+        // destinataire et citation sont facultatifs (l'accueil n'en donne pas) ; la discussion donne les siens
+        String destinataire = p.optString("destinataire", "");
+        if (!destinataire.isEmpty() && !destinataire.matches("techlead|agy|note|kevin|releve|garde|prime|session-[a-z0-9-]+")) {
+            throw new IllegalStateException("Destinataire inconnu.");
+        }
+        JSONObject citation = p.optJSONObject("citation");
         File f = new File(activite.getCacheDir(), "vocal-williams.m4a");
         MediaRecorder r = new MediaRecorder();
-        r.setAudioSource(MediaRecorder.AudioSource.MIC);
-        r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
-        r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
-        r.setAudioChannels(1);
-        r.setAudioSamplingRate(44100);
-        r.setAudioEncodingBitRate(96000);
-        r.setOutputFile(f.getPath());
         try {
+            r.setAudioSource(MediaRecorder.AudioSource.MIC);
+            r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
+            r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
+            r.setAudioChannels(1);
+            r.setAudioSamplingRate(44100);
+            r.setAudioEncodingBitRate(96000);
+            r.setOutputFile(f.getPath());
             r.prepare();
             r.start();
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
+            // start() lève IllegalStateException ou RuntimeException quand le micro est pris (appel en cours, autre
+            // application) : sans ce rattrapage, l'enregistreur restait ouvert et le micro bloqué jusqu'à la fermeture
             r.release();
+            //noinspection ResultOfMethodCallIgnored
+            f.delete();
             throw new IllegalStateException("Le microphone n'a pas pu démarrer.");
         }
         enregistreur = r; fichierVocal = f; debutVocal = SystemClock.uptimeMillis();
+        vocalDestinataire = destinataire; vocalCite = citation != null ? citation.optString("id") : "";
         return new JSONObject();
+    }
+
+    private void verifierEnvoiVocal() {
+        if (lien.rejeu()) throw new IllegalStateException("Mode essai : aucun message vocal ne peut être envoyé.");
+        if (!lien.appaire()) throw new IllegalStateException("Appairez Williams avant d'envoyer un message vocal.");
+        if (!lien.connecte()) throw new IllegalStateException("Hors ligne : le message vocal ne peut pas partir pour l'instant.");
     }
 
     private JSONObject terminerVocal(JSONObject p) throws JSONException {
         MediaRecorder r = enregistreur;
         File f = fichierVocal;
-        enregistreur = null; fichierVocal = null;
+        String destinataire = vocalDestinataire == null ? "" : vocalDestinataire, cite = vocalCite == null ? "" : vocalCite;
+        enregistreur = null; fichierVocal = null; vocalDestinataire = null; vocalCite = null;
         if (r == null || f == null) throw new IllegalStateException("Aucun enregistrement en cours.");
         long duree = SystemClock.uptimeMillis() - debutVocal;
         boolean annuler = p.optBoolean("annuler", false);
         try { r.stop(); } catch (RuntimeException e) { annuler = true; }
         r.release();
-        if (annuler || duree < VOCAL_MIN_MS) { f.delete(); return new JSONObject().put("annulee", true); }
+        if (annuler || duree < VOCAL_MIN_MS) {
+            //noinspection ResultOfMethodCallIgnored
+            f.delete();
+            return new JSONObject().put("annulee", true);
+        }
         try {
-            verifierEnvoi();
-            return messageEnvoye(Coeur.envoyerFichier(f.getPath(), "audio/mp4", "", ""));
-        } finally { f.delete(); }
+            // la liaison a pu tomber pendant l'enregistrement
+            if (!lien.connecte()) throw new IllegalStateException("La liaison s'est coupée pendant l'enregistrement : le message vocal n'est pas parti.");
+            return messageEnvoye(Coeur.envoyerFichier(f.getPath(), "audio/mp4", destinataire.isEmpty() ? "" : prefixe(destinataire).trim(), cite));
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            f.delete();
+        }
+    }
+
+    /**
+     * L'application passe en arrière-plan (appel entrant, changement d'application) : un enregistrement en cours
+     * est abandonné, jamais envoyé, et la page en est prévenue. Appelé par Principal.onStop, hors du fil de la page.
+     */
+    void annulerVocal() {
+        if (execution.isShutdown()) return;
+        execution.execute(() -> {
+            MediaRecorder r = enregistreur;
+            File f = fichierVocal;
+            if (r == null) return;
+            enregistreur = null; fichierVocal = null; vocalDestinataire = null; vocalCite = null;
+            try { r.stop(); } catch (RuntimeException ignored) { }
+            r.release();
+            //noinspection ResultOfMethodCallIgnored
+            if (f != null) f.delete();
+            activite.runOnUiThread(() -> {
+                try {
+                    activite.transmettre(new JSONObject().put("type", "vocal").put("etat", "annule")
+                            .put("message", "Message vocal annulé : l'application est passée en arrière-plan."));
+                } catch (JSONException ignored) { }
+            });
+        });
     }
 
     private JSONObject messageEnvoye(String r) throws JSONException {

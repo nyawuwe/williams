@@ -175,8 +175,13 @@
 
     function rechargerMessages() {
       const r = appel('messages', { avant: 0, limite: 300 });
-      messages = r.messages || [];
-      resteAnciens = Boolean(r.reste);
+      const frais = r.messages || [];
+      // les messages plus anciens déjà chargés (« Messages plus anciens ») restent en cache : sans cela, chaque
+      // évènement les oubliait, et les épinglés, pièces et citations qui y renvoient avec eux
+      const ids = new Set(frais.map((m) => m.id)), dernier = frais[frais.length - 1];
+      const anciens = dernier && r.reste ? messages.filter((m) => !ids.has(m.id) && m.ts < dernier.ts) : [];
+      messages = frais.concat(anciens);
+      if (!anciens.length) resteAnciens = Boolean(r.reste);
       return messages;
     }
     function rechargerAgents() {
@@ -226,19 +231,22 @@
         for (const a of agents) if (id === 'tout' || a.id === id || a.groupe === id) a.nonLus = 0;
       },
       changement(type, donnees = {}) {
+        // une fois l'action faite, la relecture ne peut plus la faire passer pour un échec : un envoi réussi suivi d'une
+        // relecture en erreur remettait le texte dans le champ, et un second envoi faisait un doublon
+        const relire = (agentsAussi) => { try { rechargerMessages(); if (agentsAussi) rechargerAgents(); } catch (erreur) { /* relu au prochain évènement */ } };
         if (type === 'message') {
           const r = appel('envoyer', donnees);
-          rechargerMessages(); rechargerAgents();
+          relire(true);
           return clone(r.m);
         }
         if (type === 'transfert') {
           const r = appel('transferer', donnees);
-          rechargerMessages(); rechargerAgents();
+          relire(true);
           return clone(r.m);
         }
         if (type === 'reaction') {
           appel('reagir', { id: donnees.id, emoji: donnees.valeur });
-          rechargerMessages();
+          relire(false);
           return null;
         }
         if (type === 'epingle') {
@@ -266,10 +274,16 @@
         return appel('preference', { nom }).valeur;
       },
       choisirPiece(donnees) { return appel('choisirPiece', donnees); },
-      // message vocal : commencerVocal lance l'enregistrement natif (geste requis), terminerVocal l'arrête ;
-      // le résultat (envoyé, échoué, trop court) arrive en évènement 'vocal', comme pour les pièces jointes
-      commencerVocal() { return appel('commencerVocal'); },
-      terminerVocal(annuler) { return appel('terminerVocal', { annuler: Boolean(annuler) }); },
+      // message vocal : commencerVocal lance l'enregistrement natif (geste requis ; destinataire et citation
+      // facultatifs), terminerVocal l'arrête et rend le résultat tout de suite : { annulee } ou { m }, la bulle
+      // envoyée. Seul l'abandon par le pont (application passée en arrière-plan) arrive en évènement 'vocal'.
+      commencerVocal(donnees) { return appel('commencerVocal', donnees || {}); },
+      terminerVocal(annuler) {
+        const r = appel('terminerVocal', { annuler: Boolean(annuler) });
+        // le message est parti : un échec de relecture ne doit pas le faire passer pour un échec d'envoi
+        if (r.m) { try { rechargerMessages(); rechargerAgents(); } catch (erreur) { /* relu au prochain évènement */ } }
+        return r;
+      },
       ouvrirMedia(m, liste) { appel('ouvrirMedia', { id: m.id, liste: liste.map((x) => x.id) }); },
       copier(texte) { appel('copier', { texte }); },
       ouvrirLien(url) { appel('ouvrirLien', { url }); },
@@ -280,6 +294,8 @@
     };
 
     global.SourceWilliamsEvenement = (e) => {
+      // d'abord l'abandon d'un message vocal : les boutons micro doivent revenir au repos même si la relecture échoue
+      if (e?.type === 'vocal') global.GesteVocal?.evenement?.(e);
       try {
         if (['message', 'maj', 'historique', 'pret', 'piece', 'vocal'].includes(e.type)) {
           rechargerMessages(); rechargerAgents();

@@ -145,6 +145,7 @@
   .grille-agents .bloc-large { grid-row: span 2; }
   .grille-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .grille-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #vue[data-atelier] .grille-3 { grid-template-columns: minmax(0, 1fr); }   /* Réglages en colonne, à côté de Williams en grand */
   .grille-poste { display: block; columns: 3 300px; column-gap: 16px; }
   .grille-poste .carte { break-inside: avoid; margin: 0 0 16px; display: block; }
   .grille-medias { grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); }
@@ -306,7 +307,9 @@
   .conv-plus { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 16px; background: transparent; color: var(--encre-3); cursor: pointer; opacity: 0; transition: opacity .22s var(--sortie); }
   .conv-message:hover .conv-plus, .conv-message:focus-within .conv-plus, .conv-message.menu-ouvert .conv-plus { opacity: 1; }
   .conv-plus:hover, .conv-plus[aria-expanded=true] { background: rgba(23, 23, 26, .07); color: var(--encre); }
-  @media (pointer: coarse) { .conv-plus { display: none; } }
+  /* au doigt, l'appui long ouvre les actions : le bouton s'efface de l'écran mais reste joignable au lecteur d'écran
+     (display:none le retirait aussi de TalkBack, qui n'avait plus aucun accès aux actions d'un message) */
+  @media (pointer: coarse) { .conv-plus:not(:focus-visible) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
   /* actions d'un message : une rangée dans le fil, sous la bulle ; rien ne flotte */
   .conv-menu { display: flex; flex-wrap: wrap; gap: 6px; max-width: min(640px, 92%); box-sizing: border-box; padding: 6px; border-radius: 16px; background: rgba(255, 255, 255, .7); box-shadow: inset 0 0 0 1px var(--filet); }
   .conv-menu[hidden] { display: none; }
@@ -332,14 +335,16 @@
   .conv-aperçu { flex: none; padding: 0 24px 4px; font-size: 13px; line-height: 18px; color: var(--encre-3); }
   .conv-aperçu:empty { display: none; }
   .conv-saisie { flex: none; margin: 0; padding: 12px 20px 16px; border-top: 1px solid var(--filet); }
-  .conv-champ { display: flex; align-items: flex-end; gap: 6px; min-height: 50px; padding: 0 7px; box-sizing: border-box; border-radius: 16px; background: rgba(255, 255, 255, .88); box-shadow: inset 0 0 0 1px var(--filet-2), 0 1px 2px rgba(23, 23, 26, .05);  }
+  /* champ : tout s'aligne sur la dernière ligne, à 7 px du bord, comme le texte (avant, les boutons touchaient le bord du bas,
+     7 px plus bas que le texte, et le destinataire restait au milieu quand le texte passait sur plusieurs lignes) */
+  .conv-champ { display: flex; align-items: flex-end; gap: 6px; min-height: 50px; padding: 7px; box-sizing: border-box; border-radius: 16px; background: rgba(255, 255, 255, .88); box-shadow: inset 0 0 0 1px var(--filet-2), 0 1px 2px rgba(23, 23, 26, .05);  }
   .conv-champ:focus-within { box-shadow: inset 0 0 0 1.5px var(--encre-3); }
   .conv-champ :focus-visible, .recherche :focus-visible { outline: none; }
-  .conv-destinataire { flex: none; align-self: center; max-width: 120px; height: 36px; padding: 0 26px 0 10px; border: 0; border-radius: 10px; appearance: none; -webkit-appearance: none; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  .conv-destinataire { flex: none; max-width: 120px; height: 36px; padding: 0 26px 0 10px; border: 0; border-radius: 10px; appearance: none; -webkit-appearance: none; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     background: rgba(23, 23, 26, .05) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2354545c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 7px center / 14px;
     color: var(--encre-2); font-size: 13px; }
   /* champ de message : grandit avec le texte jusqu'à 6 lignes (comme la 2.4.1, Conversation.java setMaxLines(6)), puis défile en interne */
-  .conv-champ textarea { flex: 1; min-width: 0; box-sizing: border-box; height: 36px; max-height: 136px; margin: 7px 0; padding: 8px 6px; resize: none; overflow-y: auto; background: none; border: 0; outline: none; color: var(--encre); font: 16px / 20px inherit; font-family: inherit; }
+  .conv-champ textarea { flex: 1; min-width: 0; box-sizing: border-box; height: 36px; max-height: 136px; margin: 0; padding: 8px 6px; resize: none; overflow-y: auto; background: none; border: 0; outline: none; color: var(--encre); font-family: inherit; font-size: 16px; line-height: 20px; }
   #vue .conv-champ textarea:focus-visible { outline: none; }
   .conv-champ textarea::placeholder { color: var(--encre-3); }
   .conv-joindre { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--encre-2); cursor: pointer; }
@@ -347,6 +352,12 @@
   .conv-envoyer { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; background: var(--encre); border: 0; border-radius: 12px; color: #fff !important; cursor: pointer; transition: transform .22s var(--rebond); }
   .conv-envoyer:disabled { background: rgba(23, 23, 26, .1); color: var(--encre-3) !important; cursor: default; }
   .conv-envoyer:not(:disabled):active { transform: scale(.94); }
+  /* micro de la discussion : la place et la forme du bouton d'envoi, les états du micro de l'accueil */
+  .conv-micro { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; background: var(--encre); border: 0; border-radius: 12px; color: #fff !important; cursor: pointer; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: transform .22s var(--rebond), background .18s; }
+  .conv-micro.enregistre { background: #c0392b; transform: scale(1.1); }
+  .conv-micro.annulation { background: var(--encre-3); transform: scale(.92); }
+  .conv-envoyer[hidden], .conv-micro[hidden] { display: none; }
+  @media (prefers-reduced-motion: reduce) { .conv-micro { transition: background .18s; } .conv-micro.enregistre, .conv-micro.annulation { transform: none; } }
   [data-infobulle] { position: relative; }
 
   /* ---------- notifications : verre blanc, jamais sur un panneau ni sur la boule ---------- */

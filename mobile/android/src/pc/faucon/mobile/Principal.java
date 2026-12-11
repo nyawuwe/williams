@@ -244,8 +244,7 @@ public final class Principal extends Activity implements Lien.Ecouteur {
                     // image (pretVisuel) : sans cela, l'écran est blanc entre la fin du chargement et le premier
                     // tracé du buste.
                     construireWeb();
-                    demanderNotifications();
-                    demanderMicro();
+                    demanderPermissions();
                 }
             } else {
                 attente.setText("La session n'a pas pu s'ouvrir : " + lien.erreur());
@@ -283,6 +282,7 @@ public final class Principal extends Activity implements Lien.Ecouteur {
 
     @Override
     protected void onStop() {
+        pont.annulerVocal();   // un message vocal commencé n'est jamais envoyé en arrière-plan
         if (web != null) web.onPause();
         lien.visible(false);
         super.onStop();
@@ -379,20 +379,42 @@ public final class Principal extends Activity implements Lien.Ecouteur {
         }
     }
 
-    private void demanderNotifications() {
-        if (Build.VERSION.SDK_INT < 33 || lien.rejeu() || !lien.appaire()) return;
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
+    /**
+     * Notifications et micro sont demandés ensemble, en une seule fenêtre du système : deux demandes l'une après
+     * l'autre se marchent dessus (la seconde est ignorée tant que la première est ouverte), et le micro, marqué
+     * comme déjà demandé, ne l'était en fait jamais.
+     */
+    private void demanderPermissions() {
+        java.util.ArrayList<String> liste = new java.util.ArrayList<>();
         SharedPreferences p = getSharedPreferences("faucon", MODE_PRIVATE);
-        if (p.getBoolean("notifications_demandees", false)) return;
-        p.edit().putBoolean("notifications_demandees", true).apply();
-        requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 7);
+        SharedPreferences.Editor e = p.edit();
+        if (Build.VERSION.SDK_INT >= 33 && !lien.rejeu() && lien.appaire()
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                && !p.getBoolean("notifications_demandees", false)) {
+            liste.add(Manifest.permission.POST_NOTIFICATIONS);
+            e.putBoolean("notifications_demandees", true);
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+                && !p.getBoolean("micro_demande", false)) {
+            liste.add(Manifest.permission.RECORD_AUDIO);
+            e.putBoolean("micro_demande", true);
+        }
+        if (liste.isEmpty()) return;
+        e.apply();
+        requestPermissions(liste.toArray(new String[0]), 7);
     }
 
-    private void demanderMicro() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return;
+    /** Le micro peut encore être demandé par la fenêtre du système (jamais demandé, ou refusé une seule fois). */
+    boolean peutDemanderMicro() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return false;
         SharedPreferences p = getSharedPreferences("faucon", MODE_PRIVATE);
-        if (p.getBoolean("micro_demande", false)) return;
-        p.edit().putBoolean("micro_demande", true).apply();
+        return !p.getBoolean("micro_demande", false) || shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO);
+    }
+
+    /** Demande du micro au moment où l'on maintient un bouton micro (geste réel, relevé par le pont). */
+    void demanderMicro() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return;
+        getSharedPreferences("faucon", MODE_PRIVATE).edit().putBoolean("micro_demande", true).apply();
         requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 8);
     }
 }
