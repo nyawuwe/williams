@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Premier plan de l'icône adaptative : capture réelle de Williams en forme compacte (boule et halo),
-     essais/capturer_icone.mjs + essais/generer_icone.py. -->
+<!-- Premier plan de l'icône adaptative : capture réelle de Williams en forme compacte, boule et halo (lueur
+     derrière le verre, #aura), essais/capturer_icone.mjs + essais/generer_icone.py. Le fond reprend le même ton
+     que les coins de la capture, pour qu'aucun bord ne se voie derrière le halo. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/page" />
+    <background android:drawable="@color/icone_fond" />
     <foreground android:drawable="@mipmap/ic_launcher_foreground" />
 </adaptive-icon>

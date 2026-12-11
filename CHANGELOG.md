@@ -4,6 +4,11 @@ Les versions de Williams pour Android, de la plus récente à la plus ancienne. 
 `v<version>` dans le dépôt et son APK signée dans les [Releases](https://github.com/nyawuwe/williams/releases).
 Le code de version Android croît d’une version à l’autre : c’est le premier argument de `mobile/construire-2.sh`.
 
+## 3.0.1 (11/12/2026, code de version 10)
+
+- Nouvelle icône : Williams en boule avec son halo, capturés sur l’application dans leurs vraies couleurs.
+- L’icône tient dans la zone sûre quel que soit le masque du lanceur ; la traînée grise d’un coin a disparu.
+
 ## 3.0 (11/12/2026, code de version 9)
 
 - L’interface Williams devient celle de l’application Android : la page est embarquée dans l’application et
