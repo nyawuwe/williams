@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- L'iris d'un bot au travail passe de l'encre au vert, une seule fois. -->
+<objectAnimator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="180"
+    android:propertyName="strokeColor"
+    android:valueFrom="#ff17191c"
+    android:valueTo="#ff0f6e56"
+    android:valueType="colorType" />

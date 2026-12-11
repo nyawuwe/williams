@@ -19,3 +19,17 @@ Desktop.ini
 node_modules/
 dist/
 build/
+
+# Application mobile : sorties de construction, clé de signature et APK ne sont jamais publiées
+mobile/android/assets/williams/
+mobile/build-2/
+mobile/build-coeur/
+mobile/android/build-verif/
+mobile/cle/
+*.apk
+*.aab
+*.idsig
+*.jks
+*.keystore
+*.p12
+*.avant-*

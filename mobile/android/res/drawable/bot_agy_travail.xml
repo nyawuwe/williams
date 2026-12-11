@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bot agy au travail : l'iris passe au vert, la pupille lit de gauche à droite, en boucle (jamais lancé en mouvement réduit). -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/bot_agy">
+    <target android:name="regard" android:animation="@animator/regard" />
+    <target android:name="iris_g" android:animation="@animator/iris" />
+    <target android:name="iris_d" android:animation="@animator/iris" />
+</animated-vector>

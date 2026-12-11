@@ -20,7 +20,9 @@
 
 ### [Essayer Williams dans le navigateur](https://buste-lumineux.vercel.app)
 
-Aucune installation, aucun compte. La version actuelle est une **démonstration entièrement simulée** : les réponses, les agents, les fichiers et les états système sont des données d’exemple. Aucune requête n’est envoyée à un modèle.
+Aucune installation, aucun compte. Dans le navigateur, Williams est une **démonstration entièrement simulée** : les réponses, les agents, les fichiers et les états système sont des données d’exemple. Aucune requête n’est envoyée à un modèle.
+
+L’[application Android](#application-mobile) reprend la même interface et la branche sur votre propre conversation WhatsApp avec vous-même.
 
 ## Aperçu
 
@@ -86,21 +88,47 @@ Puis ouvrez [http://localhost:8000](http://localhost:8000).
 
 > Williams utilise WebGL2. La réfraction du verre est prise en charge par les navigateurs Chromium. Safari et Firefox conservent le flou et la saturation, sans la déformation de l’arête.
 
+## Application mobile
+
+Le dossier [`mobile/`](mobile/) contient Williams pour Android : la même interface, embarquée dans une application qui devient un appareil connecté de **votre propre compte WhatsApp**, comme WhatsApp Web. Elle ne lit, ne garde et n’écrit que votre conversation avec vous-même, rien d’autre.
+
+Aucun numéro n’est écrit dans le code. Dans l’onglet Appareils, vous saisissez votre numéro, indicatif du pays compris (il reste mémorisé sur le téléphone), puis le code obtenu dans WhatsApp, sous Appareils connectés. Le compte servi est ensuite celui de l’appareil lié.
+
+### Télécharger
+
+Chaque version est publiée dans les [Releases](https://github.com/nyawuwe/williams/releases) avec son APK pour téléphone récent (arm64-v8a), `Williams-3.0.apk`, signée par l’auteur. Elle s’installe telle quelle, et chaque version s’installe par-dessus la précédente.
+
+### Construire
+
+Il faut Windows avec Git Bash, le SDK Android (build-tools 36.1.0, plateforme android-36, NDK 27.0.12077973), Go 1.26, gomobile et un JDK récent.
+
+```bash
+cd mobile
+bash construire-2.sh 9 3.0
+```
+
+Les deux arguments sont le code et le nom de version, donnés pour chaque version dans le [journal des versions](CHANGELOG.md). Le script teste et compile le cœur Go, copie l’interface web de la racine dans l’application, compile le Java sans Gradle et aligne l’APK. La clé de signature (`mobile/cle/`) n’est jamais publiée : sans elle, le script s’arrête à la signature et laisse `mobile/build-2/livree/aligne.apk`, non signée. Signée avec une autre clé, une APK ne s’installe pas par-dessus celle des Releases.
+
+Détails dans [`mobile/LISEZMOI.md`](mobile/LISEZMOI.md), et contrat entre le cœur et l’interface dans [`mobile/CONTRAT.md`](mobile/CONTRAT.md).
+
 ## Architecture
 
-Un projet statique, sans framework et sans dépendance :
+La démonstration est un projet statique, sans framework et sans dépendance :
 
 | Fichier | Rôle |
 | --- | --- |
 | `index.html` | Styles, scène interactive, sentiments, gestes et assemblage de l’interface |
+| `demarrage.js` | Démarrage de la page : film ou version interactive, buste, réglages et boucle de rendu |
 | `personnage.js` | Rendu WebGL2 du buste, des yeux, de la matière et de l’éclairage |
 | `film.js` | Lecture de la séquence animée et de ses plans |
 | `donnees.js` | Géométrie et pistes d’animation du personnage |
-| `source.js` | Données simulées de la conversation et des différents espaces |
+| `source.js` | Accès unique aux données : simulées dans le navigateur, réelles dans l’application mobile |
 | `couronne.js` | Dock, couronne, navigation, panneaux et effets de verre |
 | `conversation.js` | Fil de messages, outils et point d’entrée des réponses |
 | `pilote.js` | Canal local facultatif pour piloter la démonstration |
 | `assets/` | Mascotte, bannière et images de démonstration |
+| `mobile/` | Application Android : cœur Go, interface Java et script de construction |
+| `CHANGELOG.md` | Journal des versions |
 
 ## Brancher Williams à votre modèle
 
@@ -126,7 +154,7 @@ Les émotions principales sont `calme`, `chaleureux`, `ecoute`, `curieux`, `surp
 
 ### Principe de connexion
 
-1. **Créez un relais serveur**, par exemple une fonction HTTP qui reçoit `{ message, historique }` et appelle votre modèle, comme Claude, avec une sortie JSON structurée.
+1. **Créez un relais serveur**, par exemple une fonction HTTP qui reçoit `{ message, historique }` et appelle votre modèle avec une sortie JSON structurée.
 2. **Gardez la clé sur le serveur**, dans une variable d’environnement. Elle ne doit jamais apparaître dans la page, le JavaScript public ou le dépôt.
 3. **Protégez le relais** avec une authentification, une limitation de débit et un délai maximal. Validez la réponse et remplacez toute émotion ou action inconnue par `calme` ou `null`.
 4. **Remplacez le contenu simulé de `repondre()`** par l’appel au relais. Le reste de l’interface conserve la réflexion, l’affichage mot à mot, les expressions et le retour au calme.
@@ -154,6 +182,10 @@ Pour une réponse diffusée en continu, le relais peut envoyer les étapes et le
 - Diffuser le texte et les étapes des agents en temps réel.
 - Conserver des sessions et résumer les longs historiques.
 - Étendre les vérifications sur les navigateurs et les tailles d’écran.
+
+## Journal des versions
+
+Les nouveautés de chaque version, avec son code de version Android, sont dans [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Licence
 

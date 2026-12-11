@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Faucon 3.0 : Williams embarqué dans une WebView locale, avec le même cœur et la même session.
+     Deux autorisations fonctionnelles : Internet et notifications, plus celles du service de premier plan existant.
+     Les pièces passent par le sélecteur du système : aucun accès au stockage.
+     versionCode et versionName sont posés à la construction (construire-2.sh). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="pc.faucon.mobile">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
+
+    <!-- « Copier le code et ouvrir WhatsApp » : voir l'application WhatsApp pour l'ouvrir (Android 11 et plus) -->
+    <queries>
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/sauvegarde"
+        android:extractNativeLibs="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="Williams"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:theme="@style/Faucon"
+        android:networkSecurityConfig="@xml/reseau">
+
+        <activity
+            android:name=".Principal"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".Visionneuse"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:exported="false"
+            android:theme="@style/Faucon.Visionneuse" />
+
+        <!-- Relève toutes les 15 minutes : les messages en attente arrivent, les réponses des agents notifient -->
+        <service
+            android:name=".Veille"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Garde la connexion pendant l'appairage, puis, si Kevin le garde, pour les notifications -->
+        <service
+            android:name=".Liaison"
+            android:exported="false"
+            android:foregroundServiceType="remoteMessaging" />
+
+        <!-- Ouvre un document reçu dans une autre application, en lecture seule, depuis wa/media seulement -->
+        <provider
+            android:name=".Fichiers"
+            android:authorities="pc.faucon.mobile.fichiers"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+    </application>
+</manifest>

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Jetons de la direction Faucon : blanc primaire, vert #0f6e56 seul accent, encres neutres.
+     Les mêmes valeurs vivent dans Jetons.java pour les vues construites en Java. -->
+<resources>
+    <color name="page">#ffffff</color>
+    <color name="encre">#17191c</color>
+    <color name="encre2">#4a4d52</color>
+    <color name="discret">#6b6f75</color>
+    <color name="filet">#1417191c</color>
+    <color name="vert">#0f6e56</color>
+    <color name="ocre">#8a560e</color>
+    <color name="n_ok">#1f8a4c</color>
+    <color name="n_attention">#a86a12</color>
+    <color name="n_critique">#c23a36</color>
+
+    <style name="Faucon.Base" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">@color/page</item>
+        <item name="android:colorPrimaryDark">@color/page</item>
+        <item name="android:colorAccent">@color/vert</item>
+        <item name="android:windowBackground">@color/page</item>
+        <item name="android:statusBarColor">@color/page</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:alertDialogTheme">@style/Faucon.Dialogue</item>
+    </style>
+
+    <style name="Faucon" parent="Faucon.Base" />
+
+    <style name="Faucon.Dialogue" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">@color/vert</item>
+        <item name="android:buttonBarButtonStyle">@style/Faucon.BoutonDialogue</item>
+    </style>
+
+    <!-- ni capitales ni espacement : la direction n'en veut pas -->
+    <style name="Faucon.BoutonDialogue" parent="@android:style/Widget.Material.Light.Button.Borderless.Colored">
+        <item name="android:textAllCaps">false</item>
+    </style>
+
+    <!-- Visionneuse : une photo ou une vidéo sur fond d'encre, barres du système sombres -->
+    <style name="Faucon.Visionneuse.Base" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">@color/page</item>
+        <item name="android:windowBackground">@color/encre</item>
+        <item name="android:statusBarColor">@color/encre</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+
+    <style name="Faucon.Visionneuse" parent="Faucon.Visionneuse.Base" />
+</resources>

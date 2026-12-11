@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Petite icône des notifications : l'œil de Faucon (arcade, iris, pupille et son reflet, col), monochrome. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+    <path android:fillColor="#ffffffff" android:pathData="M3.4,11.8 C10.2,5.8 22,5.2 29.4,10.2 l-0.5,3.2 c-7.1,-2.9 -14.4,-2.7 -20.3,0.4 c-1.9,1 -3.6,2.2 -4.8,3.6 Z" />
+    <path android:fillColor="#ffffffff" android:fillType="evenOdd" android:pathData="M8.2,15.8 a8.2,8.2 0 1,0 16.4,0 a8.2,8.2 0 1,0 -16.4,0 Z M9.8,15.8 a6.6,6.6 0 1,0 13.2,0 a6.6,6.6 0 1,0 -13.2,0 Z" />
+    <path android:fillColor="#ffffffff" android:fillType="evenOdd" android:pathData="M11.4,15.8 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0 Z M16.95,13.67 a1.5,1.5 0 1,0 3,0 a1.5,1.5 0 1,0 -3,0 Z" />
+    <path android:fillColor="#ffffffff" android:pathData="M10.2,21.4 c1.5,3.2 1.8,6.6 0.8,10.6 h4.6 c0.7,-3.8 0.3,-7.3 -1.3,-10.2 Z" />
+</vector>

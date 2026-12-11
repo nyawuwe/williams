@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Marque des vidéos posée sur leur vignette : disque d'encre et triangle blanc, sans ombre -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path android:fillColor="#ff17191c" android:fillAlpha="0.72" android:pathData="M4,24 a20,20 0 1,0 40,0 a20,20 0 1,0 -40,0 Z" />
+    <path android:fillColor="#ffffffff" android:pathData="M19.5,15.5 L19.5,32.5 L33,24 Z" />
+</vector>

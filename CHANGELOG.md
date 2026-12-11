@@ -1,0 +1,17 @@
+# Journal des versions
+
+Les versions de Williams pour Android, de la plus récente à la plus ancienne. Chaque version a son étiquette
+`v<version>` dans le dépôt et son APK signée dans les [Releases](https://github.com/nyawuwe/williams/releases).
+Le code de version Android croît d’une version à l’autre : c’est le premier argument de `mobile/construire-2.sh`.
+
+## 3.0 (11/12/2026, code de version 9)
+
+- L’interface Williams devient celle de l’application Android : la page est embarquée dans l’application et
+  branchée sur la conversation WhatsApp par un pont étroit (fil, envoi, pièces jointes, réactions, transfert,
+  épingles, recherche, médias, état du poste).
+- La démonstration web reprend la même interface. Dans le navigateur, les données restent simulées.
+- L’application s’appelle Williams partout où on la voit, avec une nouvelle icône : Williams en boule.
+- Pièce jointe par le sélecteur du système, brouillon restauré, lecture par le lecteur d’écran, démarrage sans
+  page blanche.
+- Aucun numéro dans le code : l’application sert le compte que l’on appaire, en saisissant son numéro dans
+  l’onglet Appareils (il y reste mémorisé), et sa seule conversation avec lui-même.

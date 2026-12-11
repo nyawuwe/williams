@@ -158,5 +158,145 @@
     },
   };
 
-  global.SourceWilliams = Object.freeze({ active: simulation, simulee: simulation });
+  const pont = global.FauconPont;
+  const native = Boolean(pont && typeof pont.requete === 'function');
+  const faucon = native ? (() => {
+    const appel = (action, donnees = {}) => {
+      const r = JSON.parse(pont.requete(action, JSON.stringify(donnees)));
+      if (r.erreur) throw new Error(r.erreur);
+      return r;
+    };
+    let etat = appel('etat');
+    let messages = [];
+    let agents = [];
+    let posteCache = null;
+    let historiqueCache = null;
+    let resteAnciens = false;
+
+    function rechargerMessages() {
+      const r = appel('messages', { avant: 0, limite: 300 });
+      messages = r.messages || [];
+      resteAnciens = Boolean(r.reste);
+      return messages;
+    }
+    function rechargerAgents() {
+      agents = appel('agents').agents || [];
+      return agents;
+    }
+    function chargerAnciens(nombre) {
+      if (!resteAnciens || !messages.length) return;
+      const plusAncien = messages[messages.length - 1];
+      const r = appel('messages', { avant: plusAncien.ts, limite: Math.max(100, nombre) });
+      const ids = new Set(messages.map((m) => m.id));
+      for (const m of r.messages || []) if (!ids.has(m.id)) messages.push(m);
+      resteAnciens = Boolean(r.reste);
+    }
+    // 'poste' rend l'état déjà relevé, sans attendre le réseau ; 'actualiserPoste' demande en plus un nouveau relevé,
+    // dont l'arrivée est signalée par un événement 'poste'
+    function rechargerPoste(action = 'poste') {
+      posteCache = appel(action);
+      historiqueCache = posteCache.historique || { jour: [], semaine: [], applications: [] };
+      return posteCache;
+    }
+    rechargerMessages();
+    rechargerAgents();
+    rechargerPoste('actualiserPoste');
+
+    const reel = {
+      mode: 'faucon',
+      etat: () => clone(etat),
+      agents: () => clone(agents),
+      messages({ offset = 0, limite = 30, agent = 'tout', sujet = 'tout' } = {}) {
+        if (offset + limite > messages.length) chargerAnciens(offset + limite - messages.length);
+        return clone(messages.filter((m) => (agent === 'tout' || m.agent === agent || m.groupe === agent)
+          && (sujet === 'tout' || m.sujet === sujet)).slice(offset, offset + limite));
+      },
+      tousLesMessages: () => clone(messages),
+      recherche(terme) {
+        const q = terme.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('fr');
+        return clone(messages.filter((m) => (m.texte + ' ' + (m.piece?.nom || '')).normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('fr').includes(q)));
+      },
+      sujets: (id) => [...new Set(messages.filter((m) => m.agent === id || m.groupe === id).map((m) => m.sujet))],
+      media: () => clone(messages.filter((m) => m.piece)),
+      poste: () => clone(posteCache),
+      historique: () => clone(historiqueCache),
+      marquerLus(id) {
+        appel('marquerLus', { id });
+        for (const a of agents) if (id === 'tout' || a.id === id || a.groupe === id) a.nonLus = 0;
+      },
+      changement(type, donnees = {}) {
+        if (type === 'message') {
+          const r = appel('envoyer', donnees);
+          rechargerMessages(); rechargerAgents();
+          return clone(r.m);
+        }
+        if (type === 'piece') {
+          const r = appel('envoyerPiece', donnees);
+          rechargerMessages(); rechargerAgents();
+          return clone(r.m);
+        }
+        if (type === 'transfert') {
+          const r = appel('transferer', donnees);
+          rechargerMessages(); rechargerAgents();
+          return clone(r.m);
+        }
+        if (type === 'reaction') {
+          appel('reagir', { id: donnees.id, emoji: donnees.valeur });
+          rechargerMessages();
+          return null;
+        }
+        if (type === 'epingle') {
+          const r = appel('epingle', { id: donnees.id });
+          const m = messages.find((x) => x.id === donnees.id);
+          if (m) m.epingle = Boolean(r.epingle);
+          return null;
+        }
+        if (type === 'poste') {
+          const r = appel('actionPoste', donnees);
+          rechargerPoste();
+          return clone(r);
+        }
+        if (type === 'appareil') {
+          const r = appel(donnees.action === 'oublier' ? 'oublierAppareil' : 'appairer', donnees);
+          etat = appel('etat');
+          rechargerPoste();
+          return clone(r);
+        }
+        if (type === 'agent') return null;
+        throw new Error('Cette action locale ne change pas la conversation réelle.');
+      },
+      preference(nom, valeur) {
+        if (arguments.length > 1) return appel('preference', { nom, valeur });
+        return appel('preference', { nom }).valeur;
+      },
+      choisirPiece(donnees) { return appel('choisirPiece', donnees); },
+      ouvrirMedia(m, liste) { appel('ouvrirMedia', { id: m.id, liste: liste.map((x) => x.id) }); },
+      copier(texte) { appel('copier', { texte }); },
+      ouvrirLien(url) { appel('ouvrirLien', { url }); },
+      exporter() { appel('exporterPoste'); },
+      lierPoste() { return appel('lierPoste'); },
+      oublierPoste() { return appel('oublierPoste'); },
+      actualiserPoste: () => rechargerPoste('actualiserPoste'),
+    };
+
+    global.SourceWilliamsEvenement = (e) => {
+      try {
+        if (['message', 'maj', 'historique', 'pret', 'piece'].includes(e.type)) {
+          rechargerMessages(); rechargerAgents();
+        }
+        if (e.type === 'etat' || e.type === 'appaire' || e.type === 'deconnecte' || e.type === 'pret') etat = appel('etat');
+        global.Conversation?.evenement?.(e);
+        global.WilliamsUI?.actualiserAgents?.();
+        global.WilliamsUI?.actualiserMedias?.();
+        global.WilliamsUI?.actualiserAppareils?.();
+        if (e.type === 'poste') { rechargerPoste(); global.WilliamsUI?.actualiserPoste?.(); }
+      } catch (erreur) {
+        global.WilliamsUI?.notifier?.('La dernière mise à jour n’a pas pu être affichée.');
+      }
+    };
+    return reel;
+  })() : null;
+
+  global.SourceWilliams = Object.freeze({ active: native ? faucon : simulation, simulee: simulation, faucon: native ? faucon : null });
 })(window);

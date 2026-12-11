@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bot techlead (dessin de compagnon/web/bots.js). Opérateur radio : tête arrondie, casque et micro. Encre et blanc seulement : les familles se distinguent par la forme. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path android:strokeColor="#ff17191c" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M7.5,27 v-5 a16.5,16.5 0 0,1 33,0 v5" />
+    <path android:fillColor="#ffffffff" android:strokeColor="#ff17191c" android:strokeWidth="2" android:strokeLineJoin="round" android:pathData="M18,13 h12 a9,9 0 0,1 9,9 v7 a9,9 0 0,1 -9,9 h-12 a9,9 0 0,1 -9,-9 v-7 a9,9 0 0,1 9,-9 Z" />
+    <path android:fillColor="#ffffffff" android:strokeColor="#ff17191c" android:strokeWidth="2" android:strokeLineJoin="round" android:pathData="M7.5,21.5 h0 a3,3 0 0,1 3,3 v5 a3,3 0 0,1 -3,3 h0 a3,3 0 0,1 -3,-3 v-5 a3,3 0 0,1 3,-3 Z" />
+    <path android:fillColor="#ffffffff" android:strokeColor="#ff17191c" android:strokeWidth="2" android:strokeLineJoin="round" android:pathData="M40.5,21.5 h0 a3,3 0 0,1 3,3 v5 a3,3 0 0,1 -3,3 h0 a3,3 0 0,1 -3,-3 v-5 a3,3 0 0,1 3,-3 Z" />
+    <path android:strokeColor="#ff17191c" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M40.5,32.5 c0,4.5 -3,7 -8.5,7" />
+    <path android:fillColor="#ff17191c" android:pathData="M29.1,39.5 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0 Z" />
+    <path android:name="iris_g" android:fillColor="#ffffffff" android:strokeColor="#ff17191c" android:strokeWidth="1.75" android:pathData="M13.7,24.5 a4.8,4.8 0 1,0 9.6,0 a4.8,4.8 0 1,0 -9.6,0 Z" />
+    <path android:name="iris_d" android:fillColor="#ffffffff" android:strokeColor="#ff17191c" android:strokeWidth="1.75" android:pathData="M24.7,24.5 a4.8,4.8 0 1,0 9.6,0 a4.8,4.8 0 1,0 -9.6,0 Z" />
+    <!-- la pupille de l'œil de Faucon, pupille pleine et reflet en haut à droite -->
+    <group android:name="regard">
+        <path android:fillColor="#ff14211d" android:pathData="M15.908,24.5 a2.592,2.592 0 1,0 5.184,0 a2.592,2.592 0 1,0 -5.184,0 Z" />
+        <path android:fillColor="#fff4f3ef" android:pathData="M18.798,23.396 a0.765,0.765 0 1,0 1.529,0 a0.765,0.765 0 1,0 -1.529,0 Z" />
+        <path android:fillColor="#ff14211d" android:pathData="M26.908,24.5 a2.592,2.592 0 1,0 5.184,0 a2.592,2.592 0 1,0 -5.184,0 Z" />
+        <path android:fillColor="#fff4f3ef" android:pathData="M29.798,23.396 a0.765,0.765 0 1,0 1.529,0 a0.765,0.765 0 1,0 -1.529,0 Z" />
+    </group>
+    <path android:strokeColor="#ff17191c" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M21.5,32 h5" />
+</vector>

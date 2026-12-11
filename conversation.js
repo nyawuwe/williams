@@ -1,9 +1,10 @@
 // Conversation avec Williams : le fil de messages et la saisie, affichés dans la partie Discussion du panneau.
-// Les réponses sont simulées dans cette page : aucune requête ne part vers un serveur.
+// La démo répond elle-même; l'adaptateur Faucon échange avec le cœur de l'application.
 (function (global) {
   'use strict';
 
   const SOURCE = global.SourceWilliams.active;
+  const REEL = SOURCE.mode === 'faucon';
   const icone = (d) => `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">${d}</svg>`;
   const ICONE_ENVOI = icone('<path d="M12 19V5"/><path d="m5 12 7-7 7 7"/>');
   const ICONE_PIECE = icone('<path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l8.6-8.6a4 4 0 0 1 5.7 5.7l-8.6 8.6a2 2 0 0 1-2.8-2.8l8.5-8.5"/>');
@@ -109,9 +110,15 @@
     const fil = conteneur.querySelector('.conv-fil'), form = conteneur.querySelector('form');
     const champ = form.elements.message, envoi = conteneur.querySelector('.conv-envoyer');
     const defiler = () => { fil.scrollTop = fil.scrollHeight; };
-    // le fil est monté caché : la première fois qu'il prend une hauteur, il s'ouvre sur le dernier message
-    let dejaVu = false;
-    new ResizeObserver(() => { if (!dejaVu && fil.clientHeight > 0) { dejaVu = true; defiler(); } }).observe(fil);
+    // le fil est monté caché : la première fois qu'il prend une hauteur, il s'ouvre sur le dernier message ; ensuite,
+    // quand il change de taille (rotation, clavier), qui lisait le dernier message le garde sous les yeux
+    let dejaVu = false, collerEnBas = true;
+    fil.addEventListener('scroll', () => { collerEnBas = fil.scrollHeight - fil.scrollTop - fil.clientHeight < 48; }, { passive: true });
+    new ResizeObserver(() => {
+      if (fil.clientHeight <= 0) return;
+      if (!dejaVu || collerEnBas) defiler();
+      dejaVu = true;
+    }).observe(fil);
     const reduit = matchMedia('(prefers-reduced-motion: reduce)');
     const ajouter = (classe, texte) => {
       const el = document.createElement('div'); el.className = classe;
@@ -129,7 +136,19 @@
     const barreRecherche = conteneur.querySelector('[data-recherche]');
     const compteRecherche = conteneur.querySelector('[data-recherche-compte]');
     const destinataire = form.elements.destinataire;
-    let agentActif = 'tout', sujetActif = 'tout', citationActive = null, offsetAncien = 0, nonLus = 0, enLigne = true, recherche = '';
+    if (REEL) {
+      destinataire.replaceChildren();
+      for (const a of SOURCE.agents()) {
+        const option = new Option(a.id === 'kevin' ? 'Note' : a.nom, a.id);
+        destinataire.add(option);
+      }
+      destinataire.value = SOURCE.preference('destinataire') || 'techlead';
+      if (!destinataire.value) destinataire.value = 'techlead';
+      const precedent = SOURCE.preference('brouillon_' + destinataire.value);
+      if (precedent) champ.value = precedent;
+    }
+    let agentActif = 'tout', sujetActif = 'tout', citationActive = null, offsetAncien = 0, nonLus = 0,
+      enLigne = REEL ? SOURCE.etat().connecte || SOURCE.etat().rejeu : true, recherche = '';
     let jourRendu = '';
     const brouillons = new Map();
     const nomsAgents = new Map(SOURCE.agents().map((a) => [a.id, a.nom]));
@@ -157,7 +176,9 @@
         const morceau = m[0];
         if (/^https?:\/\//.test(morceau)) {
           const a = document.createElement('a'); a.href = morceau.replace(/[.,;:!?»]+$/, '');
-          a.textContent = a.href; a.target = '_blank'; a.rel = 'noopener noreferrer'; parent.appendChild(a);
+          a.textContent = a.href; a.target = '_blank'; a.rel = 'noopener noreferrer';
+          if (REEL) a.addEventListener('click', (ev) => { ev.preventDefault(); SOURCE.ouvrirLien(a.href); });
+          parent.appendChild(a);
         } else {
           const e = document.createElement(morceau[0] === '*' ? 'strong' : 'code');
           e.textContent = morceau.slice(1, -1); parent.appendChild(e);
@@ -178,7 +199,7 @@
       }
       if (m.accuse) {
         const compact = document.createElement('p'); compact.className = 'conv-accuse-texte';
-        compact.textContent = `Reçu, accusé simulé${f}: ${m.texte}`; article.appendChild(compact);
+        compact.textContent = REEL ? `Reçu${f}: ${m.texte}` : `Reçu, accusé simulé${f}: ${m.texte}`; article.appendChild(compact);
         fil.appendChild(article); return article;
       }
       if (m.auteur !== 'vous') {
@@ -299,8 +320,9 @@
       global.WilliamsUI?.actualiserAgents();
       if (agentActif !== 'tout') {
         const nom = nomsAgents.get(agentActif);
-        if (nom && ![...destinataire.options].some((x) => x.value === nom)) destinataire.add(new Option(nom, nom));
-        if (nom) { destinataire.value = nom; destinataire.dataset.precedent = nom; champ.placeholder = `Écrire à ${nom}`; champ.setAttribute('aria-label', `Message pour ${nom}`); }
+        const valeur = REEL ? agentActif : nom;
+        if (nom && ![...destinataire.options].some((x) => x.value === valeur)) destinataire.add(new Option(nom, valeur));
+        if (nom) { destinataire.value = valeur; destinataire.dataset.precedent = valeur; champ.placeholder = `Écrire à ${nom}`; champ.setAttribute('aria-label', `Message pour ${nom}`); }
       }
       montrerVue('fil');
     }
@@ -338,7 +360,9 @@
     }
     function fermerDetail() { detail.hidden = true; detail.replaceChildren(); delete racineConv.dataset.detail; }
     function ouvrirPiece(m) {
-      const medias = SOURCE.media(); let index = Math.max(0, medias.findIndex((x) => x.id === m.id));
+      const medias = SOURCE.media();
+      if (REEL) { SOURCE.ouvrirMedia(m, medias); return; }
+      let index = Math.max(0, medias.findIndex((x) => x.id === m.id));
       const contenu = document.createElement('div'); contenu.className = 'conv-detail-corps';
       const details = document.createElement('p');
       const note = document.createElement('p'); note.className = 'conv-note';
@@ -367,7 +391,9 @@
       contenu.append(details, note, zoom, zoomLabel, barreMedia); afficherP(); afficherDetail('Aperçu de la pièce', contenu);
     }
     function reagir(id, reaction) {
-      SOURCE.changement('reaction', { id, valeur: reaction });
+      try {
+        SOURCE.changement('reaction', { id, valeur: reaction });
+      } catch (erreur) { apercu.textContent = erreur.message; return; }
       const m = SOURCE.tousLesMessages().find((x) => x.id === id);
       const ancien = fil.querySelector(`[data-id="${CSS.escape(id)}"]`);
       if (ancien && m) { const nouveau = messageElement(m, true); ancien.replaceWith(nouveau); }
@@ -402,6 +428,11 @@
         menu.appendChild(choix); return;
       }
       if (action === 'copier') {
+        if (REEL) {
+          try { SOURCE.copier(m.texte); apercu.textContent = 'Texte copié.'; }
+          catch (erreur) { apercu.textContent = erreur.message; }
+          return;
+        }
         if (!navigator.clipboard?.writeText) { apercu.textContent = 'Copie indisponible dans ce navigateur.'; return; }
         navigator.clipboard.writeText(m.texte).then(
           () => { apercu.textContent = 'Texte copié.'; },
@@ -411,15 +442,24 @@
       }
       if (action === 'transfert') {
         const contenu = document.createElement('form'); contenu.className = 'conv-transfert';
-        contenu.innerHTML = '<label>Destinataire<select name="cible"><option>Recherche</option><option>Rédaction</option><option>Code</option><option>Agenda</option></select></label><label>Commentaire<textarea name="commentaire" rows="3" placeholder="Ajoutez un mot pour le destinataire"></textarea></label><p class="conv-aperçu-transfert"></p><button type="submit" class="conv-principal-bouton">Transférer en simulation</button>';
+        contenu.innerHTML = `<label>Destinataire<select name="cible">${REEL
+          ? '<option value="techlead">techlead</option><option value="agy">agy</option><option value="note">Note</option>'
+          : '<option>Recherche</option><option>Rédaction</option><option>Code</option><option>Agenda</option>'}</select></label><label>Commentaire<textarea name="commentaire" rows="3" placeholder="Ajoutez un mot pour le destinataire"></textarea></label><p class="conv-aperçu-transfert"></p><button type="submit" class="conv-principal-bouton">${REEL ? 'Transférer' : 'Transférer en simulation'}</button>`;
         const apercuTransfert = contenu.querySelector('.conv-aperçu-transfert'), cibleT = contenu.elements.cible, commentaire = contenu.elements.commentaire;
-        const maj = () => { apercuTransfert.textContent = `${cibleT.value} recevra${f}: ${commentaire.value || m.texte.slice(0, 60)}`; };
+        const maj = () => { apercuTransfert.textContent = `${cibleT.selectedOptions[0].textContent} recevra${f}: ${commentaire.value || m.texte.slice(0, 60)}`; };
         contenu.addEventListener('input', maj); maj();
         contenu.addEventListener('submit', (e) => {
-          e.preventDefault(); const texteTransfert = `${commentaire.value ? `${commentaire.value}\n` : ''}Message transféré${f}: ${m.texte}`;
-          const transfert = SOURCE.changement('message', { texte: texteTransfert });
-          apparaitre(messageElement(transfert)); defiler();
-          fermerDetail(); montrerVue('fil'); options.statut('nouveau');
+          e.preventDefault();
+          try {
+            if (REEL) {
+              const transfert = SOURCE.changement('transfert', { id: m.id, destinataire: cibleT.value, commentaire: commentaire.value });
+              apparaitre(messageElement(transfert));
+            } else {
+              const texteTransfert = `${commentaire.value ? `${commentaire.value}\n` : ''}Message transféré${f}: ${m.texte}`;
+              apparaitre(messageElement(SOURCE.changement('message', { texte: texteTransfert })));
+            }
+            defiler(); fermerDetail(); montrerVue('fil'); options.statut('nouveau');
+          } catch (erreur) { apercuTransfert.textContent = erreur.message; }
         });
         fermerMenus(); afficherDetail('Transférer un message', contenu); return;
       }
@@ -488,12 +528,15 @@
     let occupe = false, retourNeutre = 0;
     const majEnvoi = () => { envoi.disabled = occupe || !champ.value.trim(); };
     champ.addEventListener('input', majEnvoi);
+    majEnvoi();   // synchronise le bouton avec le champ tel qu'il est déjà rempli (brouillon restauré plus haut)
 
-    messageElement({ id: 'accueil', agent: 'redaction', auteur: 'williams', texte: 'Bonjour, je suis Williams. Écrivez-moi, je vous réponds.',
-      jour: 'Aujourd’hui', heure: heureMaintenant(), sujet: 'Échange général', type: 'texte', reactions: [], citation: null, epingle: false, accuse: false, statut: null, piece: null });
+    if (!REEL) {
+      messageElement({ id: 'accueil', agent: 'redaction', auteur: 'williams', texte: 'Bonjour, je suis Williams. Écrivez-moi, je vous réponds.',
+        jour: 'Aujourd’hui', heure: heureMaintenant(), sujet: 'Échange général', type: 'texte', reactions: [], citation: null, epingle: false, accuse: false, statut: null, piece: null });
+    }
     defiler();
-    const suggestions = ajouter('suggestions');
-    for (const s of ['Bonjour', 'Qui es-tu' + f + '?', 'Raconte une blague']) {
+    const suggestions = REEL ? null : ajouter('suggestions');
+    if (suggestions) for (const s of ['Bonjour', 'Qui es-tu' + f + '?', 'Raconte une blague']) {
       const b = document.createElement('button'); b.type = 'button'; b.textContent = s;
       b.onclick = () => envoyer(s);
       suggestions.appendChild(b);
@@ -502,6 +545,19 @@
     async function envoyer(texte) {
       texte = texte.trim();
       if (!texte || occupe) return;
+      if (REEL) {
+        occupe = true; majEnvoi();
+        try {
+          const m = SOURCE.changement('message', { texte, citation: citationActive, destinataire: destinataire.value });
+          apparaitre(messageElement(m));
+          SOURCE.preference('brouillon_' + destinataire.value, '');
+          champ.value = ''; citation.hidden = true; citationActive = null; apercu.textContent = '';
+          options.choisirEmotion('ecoute'); options.statut('repos'); defiler();
+        } catch (erreur) {
+          champ.value = texte; apercu.textContent = erreur.message; options.statut('nouveau');
+        } finally { occupe = false; majEnvoi(); }
+        return;
+      }
       occupe = true; champ.value = ''; majEnvoi();
       suggestions.remove();
       if (recherche) { recherche = ''; barreRecherche.value = ''; appliquerFiltres(); }
@@ -572,29 +628,61 @@
       ev.currentTarget.textContent = enLigne ? 'Liaison en ligne' : 'Hors ligne';
       apercu.textContent = enLigne ? 'La liaison simulée est rétablie.' : 'Liaison simulée coupée. Les messages ne partent pas.';
     });
-    conteneur.querySelector('[data-conv=recevoir]').addEventListener('click', () => recevoir('J’ai une nouvelle information pour vous.', 'recherche'));
-    boutonJoindre.addEventListener('click', () => champPiece.click());
+    const boutonRecevoir = conteneur.querySelector('[data-conv=recevoir]');
+    const boutonHorsLigne = conteneur.querySelector('[data-conv=hors-ligne]');
+    if (REEL) {
+      boutonRecevoir.hidden = true;
+      boutonHorsLigne.textContent = SOURCE.etat().rejeu ? 'Conversation rejouée' : enLigne ? 'Liaison en ligne' : 'Hors ligne';
+      boutonHorsLigne.disabled = true;
+      conteneur.querySelector('.conv-piece').firstChild.textContent = 'Joindre une pièce';
+      champPiece.setAttribute('aria-label', 'Choisir une pièce');
+    }
+    boutonRecevoir.addEventListener('click', () => recevoir('J’ai une nouvelle information pour vous.', 'recherche'));
+    // Dans l'APK, « Joindre une pièce » demande au pont d'ouvrir le sélecteur natif du système (ACTION_OPEN_DOCUMENT),
+    // hors de la WebView : le choix, la copie privée et l'envoi se font côté Java, et leur issue arrive par un
+    // événement poussé (voir evenement, plus bas). Dans la démo web, le <input type=file> du navigateur suffit.
+    function choisirPieceReelle() {
+      try {
+        SOURCE.choisirPiece({ texte: champ.value.trim(), citation: citationActive, destinataire: destinataire.value });
+        apercu.textContent = 'Choisissez une pièce dans le sélecteur du système.';
+      } catch (erreur) { apercu.textContent = erreur.message; }
+    }
+    boutonJoindre.addEventListener('click', () => { if (REEL) choisirPieceReelle(); else champPiece.click(); });
+    conteneur.querySelector('.conv-piece').addEventListener('click', (ev) => {
+      if (!REEL) return;
+      ev.preventDefault(); choisirPieceReelle();
+    });
     champPiece.addEventListener('change', () => {
       const fichier = champPiece.files?.[0]; if (!fichier) return;
-      if (fichier.size > 64 * 1024 * 1024) { apercu.textContent = 'La pièce dépasse la limite de démonstration de 64 Mo.'; champPiece.value = ''; return; }
+      if (fichier.size > 64 * 1024 * 1024) { apercu.textContent = 'La pièce dépasse la limite de 64 Mo.'; champPiece.value = ''; return; }
       const piece = { nom: fichier.name, type: fichier.type || 'Document', taille: `${Math.max(1, Math.round(fichier.size / 1024))} Ko` };
-      const m = SOURCE.changement('piece', { texte: `Pièce jointe simulée${f}: ${piece.nom}`, piece });
-      if (m) { m.piece = piece; afficherListe([m]); afficherPieces(); }
-      apercu.textContent = 'Pièce jointe locale simulée. Aucun fichier n’a été envoyé.';
+      try {
+        const m = SOURCE.changement('piece', { texte: `Pièce jointe simulée${f}: ${piece.nom}`, piece });
+        if (m) { m.piece = piece; afficherListe([m]); afficherPieces(); }
+        apercu.textContent = 'Pièce jointe locale simulée. Aucun fichier n’a été envoyé.';
+      } catch (erreur) { apercu.textContent = erreur.message; }
       champPiece.value = '';
     });
     // un brouillon par destinataire ; le champ dit à qui l'on écrit
     const majDestinataire = () => {
-      champ.placeholder = `Écrire à ${destinataire.value}`; champ.setAttribute('aria-label', `Message pour ${destinataire.value}`);
+      const nom = destinataire.selectedOptions[0]?.textContent || destinataire.value;
+      champ.placeholder = `Écrire à ${nom}`; champ.setAttribute('aria-label', `Message pour ${nom}`);
     };
     destinataire.addEventListener('change', () => {
-      brouillons.set(destinataire.dataset.precedent || destinataire.value, champ.value);
-      champ.value = brouillons.get(destinataire.value) || '';
+      const precedent = destinataire.dataset.precedent || destinataire.value;
+      brouillons.set(precedent, champ.value);
+      if (REEL) {
+        SOURCE.preference('brouillon_' + precedent, champ.value);
+        SOURCE.preference('destinataire', destinataire.value);
+      }
+      champ.value = brouillons.get(destinataire.value) || (REEL ? SOURCE.preference('brouillon_' + destinataire.value) || '' : '');
       destinataire.dataset.precedent = destinataire.value; majDestinataire(); majEnvoi();
     });
     destinataire.dataset.precedent = destinataire.value;
+    majDestinataire();
     champ.addEventListener('input', () => {
       brouillons.set(destinataire.value, champ.value);
+      if (REEL) SOURCE.preference('brouillon_' + destinataire.value, champ.value);
       if (champ.value.trim()) options.choisirEmotion('ecoute');
     });
     const injecterReception = (texte, agent = 'recherche') => {
@@ -614,8 +702,44 @@
       return true;
     };
     function recevoir(texte, agent = 'recherche') { injecterReception(texte, agent); }
+    function evenement(e) {
+      if (!REEL) return;
+      if (e.type === 'message' || e.type === 'maj') {
+        const id = e.m?.id;
+        const m = SOURCE.tousLesMessages().find((x) => x.id === id);
+        if (!m) return;
+        const ancien = fil.querySelector(`[data-id="${CSS.escape(String(id))}"]`);
+        if (ancien) ancien.replaceWith(messageElement(m, true));
+        else if (e.type === 'message') { afficherListe([m]); apparaitre(fil.querySelector(`[data-id="${CSS.escape(String(id))}"]`)); }
+        afficherEpingles(); afficherPieces(); majSujets();
+        if (e.type === 'message' && !options.visible()) options.notifier?.(`Nouveau message de ${nomsAgents.get(m.agent) || m.agent}.`);
+      } else if (e.type === 'historique') {
+        const hauteur = fil.scrollHeight, haut = fil.scrollTop;
+        fil.replaceChildren(); jourRendu = '';
+        afficherListe(SOURCE.messages({ limite: Math.max(40, offsetAncien) }).reverse());
+        fil.scrollTop = haut + fil.scrollHeight - hauteur;
+      } else if (e.type === 'etat' || e.type === 'pret' || e.type === 'deconnecte') {
+        enLigne = SOURCE.etat().connecte || SOURCE.etat().rejeu;
+        boutonHorsLigne.textContent = SOURCE.etat().rejeu ? 'Conversation rejouée' : enLigne ? 'Liaison en ligne' : 'Hors ligne';
+      } else if (e.type === 'piece') {
+        // issue du sélecteur natif ouvert par choisirPieceReelle : pièce envoyée (la bulle arrive comme un message),
+        // mode essai, refus, trop grosse ou sélecteur annulé (tout dans e.message, préparé côté pont).
+        if (e.etat === 'envoyee' && e.m) {
+          const id = e.m.id;
+          if (!fil.querySelector(`[data-id="${CSS.escape(String(id))}"]`)) {
+            afficherListe([e.m]); apparaitre(fil.querySelector(`[data-id="${CSS.escape(String(id))}"]`));
+          }
+          afficherEpingles(); afficherPieces(); majSujets();
+          apercu.textContent = 'Pièce envoyée.';
+        } else {
+          apercu.textContent = e.message || 'L’envoi de la pièce a échoué.';
+        }
+      }
+      majBas();
+    }
     majBas();
 
+    global.Conversation.evenement = evenement;
     global.Conversation.selectionner = selectionner;
     global.Conversation.piloter = piloter;
     global.Conversation.recevoir = recevoir;

@@ -50,7 +50,9 @@
   const f = ' ';   // espace fine insécable, avant ?, :, %
   const lisse = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
   const px = (v) => v + 'px';
-  const echapper = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // Le seul échappeur des gabarits de ce fichier. Toute valeur venue de la source (messages, noms, titres, types,
+  // états, relevés du poste) y passe avant d'entrer dans du HTML, en texte comme en attribut.
+  const echapper = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const sansAccents = (t) => String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLocaleLowerCase('fr');
 
   const PARTIES = {
@@ -166,15 +168,22 @@
   });
   function refracter(racine) { for (const el of racine.querySelectorAll ? [racine, ...racine.querySelectorAll('.verre')] : []) if (el.classList?.contains('verre') && !el.classList.contains('bille')) suiviVerre.observe(el); }
 
-  // ---------- données simulées ----------
+  // ---------- source unique : démonstration sur le web, cœur Faucon dans l'APK ----------
   const SOURCE = global.SourceWilliams.active;
-  const AGENT_ICONES = { recherche: I.recherche, redaction: I.redaction, code: I.code, agenda: I.agenda };
-  const AGENTS = SOURCE.agents().map((a) => ({ ...a, icone: AGENT_ICONES[a.id] }));
+  const REEL = SOURCE.mode === 'faucon';
+  const AGENT_ICONES = { recherche: I.recherche, redaction: I.redaction, code: I.code, agenda: I.agenda,
+    kevin: I.redaction, techlead: I.redaction, releve: I.agenda, agy: I.code, garde: I.recherche,
+    humain: I.redaction, techleadFamille: I.redaction, session: I.code, prime: I.code };
+  const iconeAgent = (a) => AGENT_ICONES[a.id] || AGENT_ICONES[a.famille] || I.agents;
+  const agentAffiche = (a) => ({ ...a, nonLus: Number(a.nonLus) || 0, icone: iconeAgent(a) });
+  const AGENTS = SOURCE.agents().map(agentAffiche);
   const ETATS = { repos: 'Au repos', occupe: 'Occupé', termine: 'Terminé' };
-  const sous = (t) => `<span class="sous">${t}</span>`;
-  const jauge = (p) => `<span class="jauge" aria-hidden="true"><i style="width:${p}%"></i></span>`;
+  // sous et ligne reçoivent du TEXTE (titre, sous-titre) et l'échappent ; detail et droite sont des morceaux de HTML
+  // déjà construits ici (jauge, sous, boutons), dont les valeurs ont été échappées par qui les a construits
+  const sous = (t) => `<span class="sous">${echapper(t)}</span>`;
+  const jauge = (p) => `<span class="jauge" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, Number(p) || 0))}%"></i></span>`;
   const ligne = (icone, titre, detail, droite = '') => `<li class="ligne"><span class="puce">${svg(icone)}</span>` +
-    `<span class="texte"><span class="titre-ligne">${titre}</span>${detail}</span>${droite}</li>`;
+    `<span class="texte"><span class="titre-ligne">${echapper(titre)}</span>${detail}</span>${droite}</li>`;
   const ICONE_TYPE = (m) => ({ image: I.galerie, video: I.video, audio: I.audio }[m.type]) || (m.piece?.type === 'PDF' ? I.pdf : m.piece?.type === 'HTML' ? I.html : I.fichier);
   const GENRE = (m) => m.type === 'image' ? 'Images' : m.type === 'video' ? 'Vidéos' : m.type === 'audio' ? 'Audio' : m.piece?.type === 'PDF' ? 'PDF' : m.piece?.type === 'HTML' ? 'HTML' : 'Documents';
   // vignette dessinée : deux teintes par type, pour qu'une galerie de démonstration ne soit pas une liste d'icônes
@@ -253,6 +262,13 @@
 
     // ---------- état ----------
     let partie = null, statutConv = 'repos', fermeture = false;
+    // Comme la 2.4.1 : tant que Poste reste ouvert et que le poste est lié en direct, un nouveau relevé toutes les
+    // 5 s. Le téléphone n'en lance jamais deux à la fois ; la minuterie s'arrête d'elle-même quand la vue se ferme.
+    let sondePoste = 0;
+    const sonderPoste = () => {
+      if (partie !== 'poste' || fermeture) { clearInterval(sondePoste); sondePoste = 0; return; }
+      if (!document.hidden && SOURCE.poste().liaison?.appaire) SOURCE.actualiserPoste();
+    };
     const reglage = {};
     const TEXTES_DOCK = { repos: 'Écrire à Williams', reflechit: 'Williams réfléchit', nouveau: 'Williams a répondu' };
     function majDock() {
@@ -328,6 +344,12 @@
 
     function afficher(c) {
       if (partie === c && !fermeture) { fermer(true); return; }   // l'onglet actif ramène Williams au centre
+      if (REEL && c === 'poste') {
+        SOURCE.actualiserPoste(); dessinerPoste();
+        if (!sondePoste) sondePoste = setInterval(sonderPoste, 5000);
+      }
+      if (REEL && c === 'appareils') dessinerAppareils();
+      if (REEL && c === 'medias') dessinerMedias();
       const deja = !!partie && !fermeture;
       fermeture = false;
       partie = c;
@@ -392,10 +414,13 @@
     for (const o of onglets) o.addEventListener('click', () => afficher(o.dataset.partie));
     vue.querySelector('.vue-fermer').addEventListener('click', () => fermer(true));
     boule.addEventListener('click', () => fermer(true));
-    document.addEventListener('keydown', (ev) => {
-      if (ev.key !== 'Escape') return;
-      if (estOuverte()) { ouvrirCouronne(false); rond.focus({ preventScroll: true }); } else if (partie) fermer(true);
-    });
+    // Échap, et le retour du téléphone dans l'application : la couronne se referme, sinon la partie ouverte
+    const retour = () => {
+      if (estOuverte()) { ouvrirCouronne(false); rond.focus({ preventScroll: true }); return true; }
+      if (partie) { fermer(true); return true; }
+      return false;
+    };
+    document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') retour(); });
     // flèches : d'une pastille à l'autre, d'un onglet à l'autre
     const flecher = (liste) => (ev) => {
       const i = liste.indexOf(document.activeElement), d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[ev.key];
@@ -428,7 +453,7 @@
     const META = {
       agents: () => `${AGENTS.length} agents, ${AGENTS.filter((a) => a.etat === 'occupe').length} en cours`,
       medias: () => `${SOURCE.media().length} éléments`,
-      poste: () => 'Simulation, aucune commande réelle',
+      poste: () => REEL ? (SOURCE.poste().relie ? 'Poste relié' : 'Poste non relié') : 'Simulation, aucune commande réelle',
       appareils: () => `${SOURCE.poste().appareils.length} appareil${SOURCE.poste().appareils.length > 1 ? 's' : ''}`,
     };
     corps('agents').innerHTML = `<div class="grille grille-agents">
@@ -438,31 +463,32 @@
         <ul class="cartes" data-agents-liste></ul></section>
       <section class="bloc"><h3>Sujets récents</h3><ul class="liste" data-agents-sujets></ul></section>
       <section class="bloc"><h3>Autres espaces</h3><ul class="liste">
-        ${ligne(I.espace, 'Moi', sous('Messages envoyés, 4 cette semaine'), `<button type="button" class="bouton" data-agent-filtre="tout">Ouvrir</button>`)}
-        ${ligne(I.poste, 'Poste de suivi', sous('Au repos, dernière activité à 09:18'), `<button type="button" class="bouton" data-ouvrir="poste">Ouvrir</button>`)}
-        ${ligne(I.discussion, 'Sessions', sous('Échange général, 12 messages'), `<button type="button" class="bouton" data-agent-filtre="tout">Ouvrir</button>`)}
+        ${ligne(I.espace, 'Moi', sous(REEL ? 'Vos messages et vos notes' : 'Messages envoyés, 4 cette semaine'), `<button type="button" class="bouton" data-agent-filtre="${REEL ? 'kevin' : 'tout'}">Ouvrir</button>`)}
+        ${ligne(I.poste, 'Poste de suivi', sous(REEL ? (SOURCE.poste().relie ? 'Poste relié' : 'Poste non relié') : 'Au repos, dernière activité à 09:18'), `<button type="button" class="bouton" data-ouvrir="poste">Ouvrir</button>`)}
+        ${ligne(I.discussion, 'Sessions', sous(REEL ? 'Sessions présentes dans le fil chargé' : 'Échange général, 12 messages'), `<button type="button" class="bouton" data-agent-filtre="${REEL ? 'sessions' : 'tout'}">Ouvrir</button>`)}
       </ul></section></div>`;
     const champAgents = corps('agents').querySelector('[data-agents-recherche]');
     function dessinerAgents() {
+      AGENTS.splice(0, AGENTS.length, ...SOURCE.agents().map(agentAffiche));
       const q = sansAccents(rechercheAgents.trim());
       const occupes = AGENTS.filter((a) => a.etat === 'occupe').length;
       const nonLus = AGENTS.reduce((n, a) => n + a.nonLus, 0);
       corps('agents').querySelector('[data-agents-resume]').textContent = `${AGENTS.length} agents, ${occupes} en cours, ${nonLus} message${nonLus > 1 ? 's' : ''} non lu${nonLus > 1 ? 's' : ''}.`;
       corps('agents').querySelector('[data-agents-filtres]').innerHTML = '<button type="button" data-agent-filtre="tout">Tout voir</button>' +
-        AGENTS.map((a) => `<button type="button" data-agent-filtre="${a.id}"${a.nonLus ? ` aria-label="${a.nom}, ${a.nonLus} non lus"` : ''}>${a.nom}${a.nonLus ? `<span class="compte">${a.nonLus}</span>` : ''}</button>`).join('');
+        AGENTS.map((a) => `<button type="button" data-agent-filtre="${echapper(a.id)}"${a.nonLus ? ` aria-label="${echapper(a.nom)}, ${a.nonLus} non lus"` : ''}>${echapper(a.nom)}${a.nonLus ? `<span class="compte">${a.nonLus}</span>` : ''}</button>`).join('');
       const visibles = AGENTS.filter((a) => !q || sansAccents(`${a.nom} ${a.sujet} ${a.activite}`).includes(q));
-      corps('agents').querySelector('[data-agents-liste]').innerHTML = visibles.length ? visibles.map((a) => `<li class="carte-agent" data-agent="${a.id}">
+      corps('agents').querySelector('[data-agents-liste]').innerHTML = visibles.length ? visibles.map((a) => `<li class="carte-agent" data-agent="${echapper(a.id)}">
           <span class="puce">${svg(a.icone)}</span>
-          <span class="carte-texte"><span class="carte-ligne"><strong>${a.nom}</strong><span class="etat" data-etat="${a.etat}">${ETATS[a.etat]}</span>${a.nonLus ? `<span class="non-lus">${a.nonLus} non lu${a.nonLus > 1 ? 's' : ''}</span>` : ''}</span>
-            <span class="sous">Dernière action${f}: ${a.activite}</span><span class="sous">Sujet${f}: ${a.sujet}</span></span>
-          <button type="button" class="bouton" data-agent-filtre="${a.id}" aria-label="Ouvrir l’échange avec ${a.nom}">Ouvrir l’échange</button></li>`).join('')
+          <span class="carte-texte"><span class="carte-ligne"><strong>${echapper(a.nom)}</strong><span class="etat" data-etat="${echapper(a.etat)}">${ETATS[a.etat] || echapper(a.etat)}</span>${a.nonLus ? `<span class="non-lus">${a.nonLus} non lu${a.nonLus > 1 ? 's' : ''}</span>` : ''}</span>
+            <span class="sous">Dernière action${f}: ${echapper(a.activite)}</span><span class="sous">Sujet${f}: ${echapper(a.sujet)}</span></span>
+          <button type="button" class="bouton" data-agent-filtre="${echapper(a.id)}" aria-label="Ouvrir l’échange avec ${echapper(a.nom)}">Ouvrir l’échange</button></li>`).join('')
         : '<li class="vide">Aucun agent ne correspond à cette recherche.</li>';
       const sujets = SOURCE.tousLesMessages().filter((m) => m.agent !== 'vous' && AGENTS.some((a) => a.id === m.agent))
         .reduce((acc, m) => { if (!acc.some((x) => x.sujet === m.sujet)) acc.push(m); return acc; }, [])
         .filter((m) => !q || sansAccents(`${m.sujet} ${m.agent}`).includes(q)).slice(0, 6);
       corps('agents').querySelector('[data-agents-sujets]').innerHTML = sujets.length ? sujets.map((m) => {
         const a = AGENTS.find((x) => x.id === m.agent);
-        return ligne(I.sujet, echapper(m.sujet), sous(`${a.nom}, ${m.jour.toLocaleLowerCase('fr')} à ${m.heure}`), `<button type="button" class="bouton" data-agent-filtre="${a.id}" data-sujet="${echapper(m.sujet)}">Reprendre</button>`);
+        return ligne(I.sujet, m.sujet, sous(`${a.nom}, ${String(m.jour).toLocaleLowerCase('fr')} à ${m.heure}`), `<button type="button" class="bouton" data-agent-filtre="${echapper(a.id)}" data-sujet="${echapper(m.sujet)}">Reprendre</button>`);
       }).join('') : '<li class="vide">Aucun sujet ne correspond.</li>';
       if (partie === 'agents') meta.textContent = META.agents();
     }
@@ -475,7 +501,7 @@
       afficher('discussion');
     });
     dessinerAgents();
-    setTimeout(() => { const a = AGENTS[2]; if (a.etat === 'occupe' && enCours !== a.nom) { a.etat = 'termine'; a.activite = 'À l’instant, correction vérifiée'; dessinerAgents(); } }, 9000);
+    if (!REEL) setTimeout(() => { const a = AGENTS[2]; if (a.etat === 'occupe' && enCours !== a.nom) { a.etat = 'termine'; a.activite = 'À l’instant, correction vérifiée'; dessinerAgents(); } }, 9000);
     // appelée par la discussion : nom = agent consulté, null = consultation finie
     function etape(nom) {
       const fini = AGENTS.find((a) => a.nom === enCours);
@@ -496,7 +522,7 @@
       a.activite = activite || (a.etat === 'termine' ? 'À l’instant, travail terminé' : 'À l’instant, activité simulée');
       SOURCE.changement('agent', { id: a.id, etat: a.etat, activite: a.activite });
       dessinerAgents();
-      global.Williams?.regarder(corps('agents').querySelector(`[data-agent="${a.id}"]`) || corps('agents'));
+      global.Williams?.regarder(corps('agents').querySelector(`[data-agent="${CSS.escape(String(a.id))}"]`) || corps('agents'));
       if (etat === 'termine') global.Williams?.surprendre?.();
       return true;
     }
@@ -522,7 +548,7 @@
         const [a, b] = TEINTES[GENRE(m)];
         return `<button type="button" class="tuile" data-media="${i}" aria-pressed="${i === mediaChoisi}">
           <span class="vignette" style="background:linear-gradient(135deg, ${a}, ${b})">${svg(ICONE_TYPE(m), 28)}</span>
-          <span class="tuile-nom">${echapper(m.piece.nom)}</span><span class="sous">${GENRE(m) === 'Documents' ? m.piece.type : GENRE(m)}, ${m.piece.taille}, ${m.jour.toLocaleLowerCase('fr')}</span></button>`;
+          <span class="tuile-nom">${echapper(m.piece.nom)}</span>${sous(`${GENRE(m) === 'Documents' ? m.piece.type : GENRE(m)}, ${m.piece.taille}, ${String(m.jour).toLocaleLowerCase('fr')}`)}</button>`;
       }).join('') : '<p class="vide">Aucun média dans cette catégorie.</p>';
       dessinerVisionneuse();
     }
@@ -538,7 +564,7 @@
       v.innerHTML = `<button type="button" class="bouton bouton-retour" data-media-action="galerie">${svg(I.retour)}<span>Retour à la galerie</span></button>
         <div class="apercu-media" style="background:linear-gradient(135deg, ${a}, ${b})"><span style="transform:scale(${zoomMedia})">${svg(ICONE_TYPE(m), 56)}</span></div>
         <h3 class="media-titre">${echapper(m.piece.nom)}</h3>
-        <dl class="infos"><dt>Type</dt><dd>${m.piece.type}</dd><dt>Taille</dt><dd>${m.piece.taille}</dd><dt>Reçu</dt><dd>${m.jour}, ${m.heure}</dd><dt>Message</dt><dd>${echapper(m.texte)}</dd></dl>
+        <dl class="infos"><dt>Type</dt><dd>${echapper(m.piece.type)}</dd><dt>Taille</dt><dd>${echapper(m.piece.taille)}</dd><dt>Reçu</dt><dd>${echapper(`${m.jour}, ${m.heure}`)}</dd><dt>Message</dt><dd>${echapper(m.texte)}</dd></dl>
         <p class="note">${note}</p>
         ${m.type === 'image' ? `<label class="curseur"><span class="curseur-nom">Zoom</span><input type="range" min="1" max="3" step="0.5" value="${zoomMedia}" data-media-zoom aria-label="Zoom de la visionneuse"><output>${String(zoomMedia).replace('.', ',')}${f}×</output></label>` : ''}
         <div class="commandes">
@@ -554,7 +580,11 @@
       const t = ev.target.closest('[data-media-type]');
       if (t) { typeMedia = t.dataset.mediaType; dessinerMedias(); return; }
       const tuile = ev.target.closest('[data-media]');
-      if (tuile) { mediaChoisi = Number(tuile.dataset.media); zoomMedia = 1; lectureMedia = false; vueMedia = 'visionneuse'; grilleMedia.dataset.vueMedia = vueMedia; dessinerMedias(); return; }
+      if (tuile) {
+        mediaChoisi = Number(tuile.dataset.media); zoomMedia = 1; lectureMedia = false;
+        if (REEL) { const medias = SOURCE.media(); SOURCE.ouvrirMedia(medias[mediaChoisi], medias); return; }
+        vueMedia = 'visionneuse'; grilleMedia.dataset.vueMedia = vueMedia; dessinerMedias(); return;
+      }
       const b = ev.target.closest('[data-media-action]');
       if (!b) return;
       const n = SOURCE.media().length, retour = () => corps('medias').querySelector('[data-visionneuse] .retour');
@@ -562,8 +592,14 @@
       if (action === 'galerie') { vueMedia = 'galerie'; grilleMedia.dataset.vueMedia = vueMedia; return; }
       if (action === 'precedent' || action === 'suivant') { mediaChoisi = (mediaChoisi + (action === 'suivant' ? 1 : -1) + n) % n; zoomMedia = 1; lectureMedia = false; dessinerMedias(); return; }
       if (action === 'lire') { lectureMedia = !lectureMedia; dessinerVisionneuse(); return; }
-      if (action === 'recuperer') retour().textContent = 'Pièce disponible dans la simulation. Aucune récupération réseau.';
-      if (action === 'partager') retour().textContent = 'Partage et enregistrement restent simulés.';
+      if (action === 'recuperer') {
+        if (REEL) { const medias = SOURCE.media(); SOURCE.ouvrirMedia(medias[mediaChoisi], medias); }
+        else retour().textContent = 'Pièce disponible dans la simulation. Aucune récupération réseau.';
+      }
+      if (action === 'partager') {
+        if (REEL) { const medias = SOURCE.media(); SOURCE.ouvrirMedia(medias[mediaChoisi], medias); }
+        else retour().textContent = 'Partage et enregistrement restent simulés.';
+      }
       if (action === 'message') { const m = SOURCE.media()[mediaChoisi]; afficher('discussion'); setTimeout(() => global.Conversation?.allerAu?.(m.id), 60); }
     });
     corps('medias').addEventListener('input', (ev) => {
@@ -572,31 +608,69 @@
     });
     dessinerMedias();
 
-    // ---------- Appareils : liste, appairage, révocation ----------
-    let codeAppairage = '482 913';
-    // autorisations de chaque appareil relié et journal des liaisons : simulés, rien ne part vers un appareil
+    // ---------- Appareils : session WhatsApp et liaison directe ----------
+    let codeAppairage = REEL ? '' : '482 913';
+    let numeroAppairage = null;   // numéro du compte à relier, saisi ici et gardé dans les préférences : aucun n'est écrit dans le code
     const DROITS = [['discussion', 'Voir et écrire dans la discussion'], ['notifications', 'Recevoir les notifications'], ['pilotage', 'Piloter Williams']];
     const droits = {};
     const journal = [['Aujourd’hui', 'Cet appareil a été relié.'], ['Hier', 'Téléphone de démonstration relié.'], ['Lundi', 'Tablette de démonstration reliée.']];
     const droitsDe = (id) => (droits[id] ||= new Set(['discussion', 'notifications']));
     function dessinerAppareils() {
+      if (REEL) {
+        const e = SOURCE.etat(), liaison = SOURCE.poste().liaison || {};
+        if (numeroAppairage === null) { try { numeroAppairage = SOURCE.preference('numero_appairage') || ''; } catch (erreur) { numeroAppairage = ''; } }
+        corps('appareils').innerHTML = `<div class="grille grille-2">
+          <section class="bloc"><h3>Session WhatsApp</h3>
+            <p class="resume">${e.rejeu ? 'Conversation fictive rejouée, aucun envoi possible.' : e.appaire ? (e.connecte ? 'Cet appareil est appairé et connecté.' : 'Cet appareil est appairé, reconnexion en cours.') : 'Cet appareil n’est pas appairé.'}</p>
+            <p class="note">Une seule conversation est lue et gardée. Le compte et la base chiffrée restent ceux de Williams.</p>
+            ${!e.appaire && !e.rejeu ? `<label class="recherche"><input type="tel" inputmode="tel" autocomplete="tel" data-numero value="${echapper(numeroAppairage)}" placeholder="Votre numéro, indicatif du pays compris" aria-label="Votre numéro WhatsApp, indicatif du pays compris"></label>` : ''}
+            <div class="commandes"><button type="button" class="commande" data-appareil="code"${e.appaire || e.rejeu ? ' disabled' : ''}>Obtenir un code</button>
+            <button type="button" class="commande" data-appareil="revoquer"${!e.appaire || e.rejeu ? ' disabled' : ''}>Oublier cette session</button></div>
+            ${codeAppairage ? `<p class="code-appairage" aria-label="Code d’appairage ${echapper(codeAppairage)}">${echapper(codeAppairage)}</p><p class="note">Dans WhatsApp, ouvrez Appareils connectés, Connecter un appareil, puis Connecter avec le numéro de téléphone.</p>` : ''}
+            <p class="retour" role="status" aria-live="polite"></p></section>
+          <section class="bloc"><h3>Liaison directe avec le poste</h3>
+            <p class="resume">${liaison.appaire ? (liaison.repond ? 'Le poste répond par Tailscale.' : 'Le poste est lié mais ne répond pas pour le moment.') : 'Aucun poste lié par Tailscale.'}</p>
+            <p class="note">La demande de liaison utilise la conversation technique existante. Sans liaison directe, le dernier relevé reçu reste visible.</p>
+            <div class="commandes"><button type="button" class="commande" data-appareil="${liaison.appaire ? 'oublierPoste' : 'lierPoste'}"${e.rejeu ? ' disabled' : ''}>${liaison.appaire ? 'Oublier ce poste' : 'Lier ce poste'}</button></div>
+            <p class="retour" role="status" aria-live="polite"></p></section>
+          <section class="bloc"><h3>Autres appareils</h3><p class="resume">Le cœur ne liste pas les autres appareils du compte.</p>
+            <p class="note">Leur révocation se fait dans WhatsApp, sous Appareils connectés. Les autorisations individuelles de la maquette ne sont pas inventées.</p></section></div>`;
+        if (partie === 'appareils') meta.textContent = e.appaire || e.rejeu ? 'Session active' : 'Session à relier';
+        return;
+      }
       const appareils = SOURCE.poste().appareils, autres = appareils.filter((a) => !a.actuel);
       corps('appareils').innerHTML = `<div class="grille grille-3">
         <section class="bloc"><h3>Appareils reliés</h3><ul class="liste">${appareils.map((a) => ligne(a.actuel ? I.ordinateur : I.appareil, a.nom,
-          sous(`${a.actuel ? 'Cet appareil, ' : ''}relié ${a.date.toLocaleLowerCase('fr')}, ${a.actuel ? 'en ligne' : a.vu || 'vu à l’instant'}`),
-          a.actuel ? '<span class="etat" data-etat="termine">Actif</span>' : `<button type="button" class="bouton" data-appareil="revoquer" data-cible="${a.id}">Révoquer</button>`)).join('')}</ul>
+          sous(`${a.actuel ? 'Cet appareil, ' : ''}relié ${String(a.date).toLocaleLowerCase('fr')}, ${a.actuel ? 'en ligne' : a.vu || 'vu à l’instant'}`),
+          a.actuel ? '<span class="etat" data-etat="termine">Actif</span>' : `<button type="button" class="bouton" data-appareil="revoquer" data-cible="${echapper(a.id)}">Révoquer</button>`)).join('')}</ul>
           <p class="note">La révocation coupe l’accès de l’appareil à Williams. Ici, elle reste simulée.</p></section>
         <section class="bloc"><h3>Appairer un appareil</h3>
           <ol class="etapes"><li>Ouvrez Williams sur l’autre appareil.</li><li>Choisissez Appairer, puis saisissez ce code.</li><li>Confirmez ici quand l’appareil paraît.</li></ol>
-          <p class="code-appairage" aria-label="Code d’appairage ${codeAppairage}">${codeAppairage}</p>
+          <p class="code-appairage" aria-label="Code d’appairage ${echapper(codeAppairage)}">${echapper(codeAppairage)}</p>
           <div class="commandes"><button type="button" class="commande" data-appareil="code">Nouveau code</button><button type="button" class="commande" data-appareil="appairer">${svg(I.lien)}<span>Simuler l’appairage</span></button></div>
           <p class="retour" role="status" aria-live="polite"></p></section>
         <section class="bloc"><h3>Autorisations</h3>
-          ${autres.map((a) => `<fieldset class="droits"><legend>${a.nom}</legend>${DROITS.map(([k, t]) => `<label class="case"><input type="checkbox" data-droit="${k}" data-cible="${a.id}"${droitsDe(a.id).has(k) ? ' checked' : ''}><span>${t}</span></label>`).join('')}</fieldset>`).join('') || '<p class="note">Aucun autre appareil relié.</p>'}
+          ${autres.map((a) => `<fieldset class="droits"><legend>${echapper(a.nom)}</legend>${DROITS.map(([k, t]) => `<label class="case"><input type="checkbox" data-droit="${k}" data-cible="${echapper(a.id)}"${droitsDe(a.id).has(k) ? ' checked' : ''}><span>${t}</span></label>`).join('')}</fieldset>`).join('') || '<p class="note">Aucun autre appareil relié.</p>'}
           <h3>Journal des liaisons</h3><ul class="liste">${journal.slice(0, 5).map(([q, t]) => ligne(I.lien, t, sous(q))).join('')}</ul></section></div>`;
       if (partie === 'appareils') meta.textContent = META.appareils();
     }
     dessinerAppareils();
+    // le numéro passe par le pont d'un appel synchrone, comme le brouillon : une fois la frappe posée (500 ms), et
+    // tout de suite quand le champ perd le focus ou quand l'application passe en arrière-plan
+    let numeroAEcrire = null, attenteNumero = 0;
+    const ecrireNumero = () => {
+      clearTimeout(attenteNumero);
+      if (numeroAEcrire === null) return;
+      try { SOURCE.preference('numero_appairage', numeroAEcrire); numeroAEcrire = null; }
+      catch (erreur) { /* réessayé à la prochaine frappe, perte du focus ou mise en arrière-plan */ }
+    };
+    corps('appareils').addEventListener('input', (ev) => {
+      if (!REEL || !ev.target.matches('[data-numero]')) return;
+      numeroAppairage = numeroAEcrire = ev.target.value.trim();
+      clearTimeout(attenteNumero); attenteNumero = setTimeout(ecrireNumero, 500);
+    });
+    corps('appareils').addEventListener('focusout', (ev) => { if (ev.target.matches('[data-numero]')) ecrireNumero(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) ecrireNumero(); });
     corps('appareils').addEventListener('change', (ev) => {
       const c = ev.target.closest('[data-droit]'); if (!c) return;
       const d = droitsDe(c.dataset.cible); if (c.checked) d.add(c.dataset.droit); else d.delete(c.dataset.droit);
@@ -604,49 +678,73 @@
     });
     corps('appareils').addEventListener('click', (ev) => {
       const b = ev.target.closest('[data-appareil]');
-      if (!b) return;
+      if (!b || b.disabled) return;
       const action = b.dataset.appareil;
       let message = '';
-      if (action === 'code') { codeAppairage = `${100 + Math.floor(Math.random() * 900)} ${100 + Math.floor(Math.random() * 900)}`; message = 'Nouveau code de démonstration, valable dix minutes.'; }
-      else if (action === 'appairer') { SOURCE.changement('appareil', { action: 'ajouter' }); message = 'Appareil de démonstration ajouté, aucun code n’a été envoyé.'; journal.unshift(['À l’instant', 'Appareil simulé relié.']); }
-      else if (action === 'revoquer') {
-        if (!confirmer(b, b.closest('.bloc').querySelector('.note'), 'Révoquer cet appareil ?')) return;
-        const nom = SOURCE.poste().appareils.find((x) => x.id === b.dataset.cible)?.nom || 'Appareil';
-        SOURCE.changement('appareil', { action: 'oublier', id: b.dataset.cible }); message = 'Appareil révoqué dans la simulation.';
-        journal.unshift(['À l’instant', `${nom} révoqué.`]);
-      }
+      try {
+        if (REEL) {
+          if (action === 'code') {
+            const champ = corps('appareils').querySelector('[data-numero]');
+            if (champ) numeroAppairage = champ.value.trim();
+            if (!numeroAppairage) throw new Error('Saisissez d’abord votre numéro WhatsApp, indicatif du pays compris : aucun code n’a été demandé.');
+            const r = SOURCE.changement('appareil', { action: 'appairer', numero: numeroAppairage });
+            codeAppairage = r.code || ''; message = codeAppairage ? 'Saisissez ce code dans WhatsApp.' : 'Code non obtenu.';
+          } else if (action === 'revoquer') {
+            if (!confirmer(b, b.closest('.bloc').querySelector('.note'), 'Oublier cette session WhatsApp ?')) return;
+            SOURCE.changement('appareil', { action: 'oublier' }); codeAppairage = ''; message = 'Session oubliée.';
+          } else if (action === 'lierPoste') {
+            SOURCE.lierPoste(); message = 'Demande envoyée. La liaison se terminera à la réponse du poste.';
+          } else if (action === 'oublierPoste') {
+            if (!confirmer(b, b.closest('.bloc').querySelector('.note'), 'Oublier la liaison directe avec ce poste ?')) return;
+            SOURCE.oublierPoste(); message = 'Liaison directe oubliée.';
+          }
+          dessinerAppareils();
+          corps('appareils').querySelector('.retour').textContent = message;
+          return;
+        }
+        if (action === 'code') { codeAppairage = `${100 + Math.floor(Math.random() * 900)} ${100 + Math.floor(Math.random() * 900)}`; message = 'Nouveau code de démonstration, valable dix minutes.'; }
+        else if (action === 'appairer') { SOURCE.changement('appareil', { action: 'ajouter' }); message = 'Appareil de démonstration ajouté, aucun code n’a été envoyé.'; journal.unshift(['À l’instant', 'Appareil simulé relié.']); }
+        else if (action === 'revoquer') {
+          if (!confirmer(b, b.closest('.bloc').querySelector('.note'), 'Révoquer cet appareil ?')) return;
+          const nom = SOURCE.poste().appareils.find((x) => x.id === b.dataset.cible)?.nom || 'Appareil';
+          SOURCE.changement('appareil', { action: 'oublier', id: b.dataset.cible }); message = 'Appareil révoqué dans la simulation.';
+          journal.unshift(['À l’instant', `${nom} révoqué.`]);
+        }
+      } catch (erreur) { message = erreur.message; }
       dessinerAppareils();
       const r = corps('appareils').querySelector('.retour'); if (r) r.textContent = message;
     });
 
     // ---------- Poste : tout est simulé, rien ne part vers l'ordinateur ----------
     const P = SOURCE.poste();
+    const mesure = (v, suffixe = '') => echapper(REEL && (v === null || v === undefined) ? 'Non relié' : `${v}${suffixe}`);
+    const pourcent = (v) => REEL && (v === null || v === undefined) ? 0 : v;
     corps('poste').innerHTML = `<div class="grille grille-poste">
       <section class="bloc carte"><h3>Système</h3><ul class="liste">
-        ${ligne(I.batterie, 'Batterie', jauge(P.systeme.batterie), `<span class="valeur">${P.systeme.batterie}${f}%</span>`)}
-        ${ligne(I.reseau, 'Réseau', sous('Wi-Fi, signal fort'), `<span class="valeur">${P.systeme.reseau}</span>`)}
-        ${ligne(I.memoire, 'Mémoire', jauge(P.systeme.memoire), '<span class="valeur">9,4 / 16 Go</span>')}
-        ${ligne(I.activite, 'Processeur', jauge(P.systeme.processeur), `<span class="valeur">${P.systeme.processeur}${f}%</span>`)}
-        ${ligne(I.disque, 'Stockage', jauge(P.systeme.stockage), `<span class="valeur">${P.systeme.stockage}${f}%</span>`)}
-      </ul><p class="note">Allumé depuis ${P.systeme.uptime}.</p></section>
+        ${ligne(I.batterie, 'Batterie', jauge(pourcent(P.systeme.batterie)), `<span class="valeur">${mesure(P.systeme.batterie, f + '%')}</span>`)}
+        ${ligne(I.reseau, 'Réseau', sous(REEL ? (SOURCE.poste().relie ? 'Liaison disponible' : 'Aucune liaison active') : 'Wi-Fi, signal fort'), `<span class="valeur">${echapper(P.systeme.reseau)}</span>`)}
+        ${ligne(I.memoire, 'Mémoire', jauge(pourcent(P.systeme.memoire)), `<span class="valeur">${REEL ? (P.systeme.memoireDetail ? echapper(P.systeme.memoireDetail) : mesure(P.systeme.memoire, f + '%')) : '9,4 / 16 Go'}</span>`)}
+        ${ligne(I.activite, 'Processeur', jauge(pourcent(P.systeme.processeur)), `<span class="valeur">${mesure(P.systeme.processeur, f + '%')}</span>`)}
+        ${ligne(I.disque, 'Stockage', jauge(pourcent(P.systeme.stockage)), `<span class="valeur">${mesure(P.systeme.stockage, f + '%')}</span>`)}
+      </ul><p class="note">${REEL && !SOURCE.poste().relie ? 'Reliez le poste ou recevez un relevé pour afficher ses mesures.' : `Allumé depuis ${echapper(P.systeme.uptime)}.`}</p></section>
       <section class="bloc carte"><h3>Onglets du navigateur</h3><ul class="liste" data-poste-onglets></ul><p class="retour" role="status" aria-live="polite"></p></section>
       <section class="bloc carte"><h3>Applications</h3><ul class="liste" data-poste-apps></ul><p class="retour" role="status" aria-live="polite"></p></section>
       <section class="bloc carte"><h3>Commandes</h3><div class="commandes">
         <button type="button" class="commande" data-commande="verrou">${svg(I.verrou)}<span>Verrouiller</span></button>
         <button type="button" class="commande" data-commande="veille">${svg(I.veille)}<span>Mettre en veille</span></button></div>
-        <label class="curseur"><span class="curseur-nom">${svg(I.volume)}Volume</span><input type="range" min="0" max="100" value="${P.commandes.volume}" data-curseur="volume"><output>${P.commandes.volume}${f}%</output></label>
-        <label class="curseur"><span class="curseur-nom">${svg(I.luminosite)}Luminosité</span><input type="range" min="30" max="100" value="${P.commandes.luminosite}" data-curseur="luminosite"><output>${P.commandes.luminosite}${f}%</output></label>
+        <label class="curseur"><span class="curseur-nom">${svg(I.volume)}Volume</span><input type="range" min="0" max="100" value="${echapper(P.commandes.volume)}" data-curseur="volume"><output>${echapper(P.commandes.volume)}${f}%</output></label>
+        <label class="curseur"><span class="curseur-nom">${svg(I.luminosite)}Luminosité</span><input type="range" min="30" max="100" value="${echapper(P.commandes.luminosite)}" data-curseur="luminosite"><output>${echapper(P.commandes.luminosite)}${f}%</output></label>
         <p class="retour" role="status" aria-live="polite"></p></section>
       <section class="bloc carte"><h3>Fichiers récents</h3><ul class="liste">${P.fichiers.map((x, i) =>
-        ligne(x.type === 'Tableur' ? I.tableur : x.type === 'Image' ? I.galerie : I.fichier, x.nom, sous(`${x.type}, ${/^\d/.test(x.date) ? 'à ' + x.date : x.date.toLocaleLowerCase('fr')}`), `<button type="button" class="bouton" data-poste="fichier" data-cible="${i}">Ouvrir</button>`)).join('')}</ul>
+        ligne(x.type === 'Tableur' ? I.tableur : x.type === 'Image' ? I.galerie : I.fichier, x.nom, sous(`${x.type}, ${/^\d/.test(x.date) ? 'à ' + x.date : String(x.date).toLocaleLowerCase('fr')}`), `<button type="button" class="bouton" data-poste="fichier" data-cible="${i}">Ouvrir</button>`)).join('')}</ul>
         <p class="retour" role="status" aria-live="polite"></p></section>
       <section class="bloc carte"><h3>Activité</h3>
-        <div class="mini-courbe" role="img" aria-label="Activité simulée sur la journée">${SOURCE.historique().jour.map((n) => `<i style="height:${n * 2}px"></i>`).join('')}</div>
+        <div class="mini-courbe" role="img" aria-label="Activité simulée sur la journée">${SOURCE.historique().jour.map((n) => `<i style="height:${(Number(n) || 0) * 2}px"></i>`).join('')}</div>
         <ul class="liste">${SOURCE.historique().applications.map((a, i) => ligne(I.fenetre, a, sous('Temps simulé sur 7 jours'), `<span class="valeur">${['1 h 24', '52 min', '18 min'][i]}</span>`)).join('')}</ul>
         <div class="commandes"><button type="button" class="commande" data-poste="periode">Voir 7 jours</button><button type="button" class="commande" data-poste="export">Exporter le relevé</button></div>
         <p class="retour" role="status" aria-live="polite"></p></section>
       <section class="bloc carte"><h3>Alertes</h3>
-        ${Object.entries(P.seuils).map(([nom, v]) => `<label class="curseur"><span class="curseur-nom">${{ memoire: 'Mémoire' }[nom] || nom[0].toLocaleUpperCase('fr') + nom.slice(1)}</span><input type="range" min="50" max="100" value="${v}" data-seuil="${nom}"><output>${v}${f}%</output></label>`).join('')}
+        ${Object.entries(P.seuils).map(([nom, v]) => `<label class="curseur"><span class="curseur-nom">${echapper({ memoire: 'Mémoire' }[nom] || nom.charAt(0).toLocaleUpperCase('fr') + nom.slice(1))}</span><input type="range" min="50" max="100" value="${echapper(v)}" data-seuil="${echapper(nom)}"><output>${echapper(v)}${f}%</output></label>`).join('')}
         <div class="commandes"><button type="button" class="commande" data-poste="alertes" aria-pressed="true">${svg(I.alerte)}<span>Alertes actives</span></button><button type="button" class="commande" data-poste="suspension">Suspendre 1 h</button></div>
         <p class="retour" role="status" aria-live="polite"></p></section>
       <section class="bloc carte"><h3>Traitements et calendrier</h3><ul class="liste" data-poste-file></ul>
@@ -659,11 +757,11 @@
       const p = SOURCE.poste();
       corps('poste').querySelector('[data-poste-onglets]').innerHTML = p.onglets.length ? p.onglets.map((t, i) =>
         ligne(I.onglet, t, sous(`Onglet ${i + 1}`), `<button type="button" class="bouton" data-poste="onglet" data-cible="${i}">Fermer</button>`)).join('') : '<li class="vide">Aucun onglet ouvert.</li>';
-      corps('poste').querySelector('[data-poste-apps]').innerHTML = p.applications.map((a, i) =>
-        ligne(I.fenetre, a.nom, sous(`${a.genre === 'processus' ? 'Processus' : 'Application'}, ${a.details.toLocaleLowerCase('fr')}, ${a.etat.toLocaleLowerCase('fr')}`),
-          `<span class="actions-ligne"><button type="button" class="bouton" data-poste="stop" data-cible="${i}">Arrêter</button><button type="button" class="bouton" data-poste="relancer" data-cible="${i}">Relancer</button></span>`)).join('');
+      corps('poste').querySelector('[data-poste-apps]').innerHTML = p.applications.length ? p.applications.map((a, i) =>
+        ligne(I.fenetre, a.nom, sous(`${a.genre === 'processus' ? 'Processus' : 'Application'}, ${String(a.details).toLocaleLowerCase('fr')}, ${String(a.etat).toLocaleLowerCase('fr')}`),
+          `<span class="actions-ligne"><button type="button" class="bouton" data-poste="stop" data-cible="${i}">Arrêter</button><button type="button" class="bouton" data-poste="relancer" data-cible="${i}">Relancer</button></span>`)).join('') : '<li class="vide">Aucune application.</li>';
       corps('poste').querySelector('[data-poste-file]').innerHTML = p.file.map((x) =>
-        ligne(I.activite, x.titre, sous(`${x.heure}, ${x.etat.toLocaleLowerCase('fr')}`), `<button type="button" class="bouton" data-poste="file" data-cible="${x.id}">Lancer</button>`)).join('');
+        ligne(I.activite, x.titre, sous(`${x.heure}, ${String(x.etat).toLocaleLowerCase('fr')}`), `<button type="button" class="bouton" data-poste="file" data-cible="${echapper(x.id)}">Lancer</button>`)).join('');
       corps('poste').querySelector('[data-poste-entretien]').textContent = `${p.corbeille} élément${p.corbeille > 1 ? 's' : ''} dans la corbeille, ${p.temporaires} élément${p.temporaires > 1 ? 's' : ''} temporaire${p.temporaires > 1 ? 's' : ''}.`;
     }
     dessinerPoste();
@@ -678,59 +776,78 @@
       voile.animate([{ opacity: 0 }, { opacity: 1, offset: b }, { opacity: 1, offset: 1 - b }, { opacity: 0 }], { duration: 1800, easing: 'ease-in-out' });
       finVoile = setTimeout(() => { voile.hidden = true; }, 1800);
     }
-    const MESSAGES = { verrou: 'Démonstration' + f + ': l’ordinateur n’a pas été verrouillé.', veille: 'Démonstration' + f + ': l’ordinateur n’a pas été mis en veille.' };
+    const MESSAGES = REEL
+      ? { verrou: 'Le verrouillage n’est pas offert par la passerelle actuelle.', veille: 'La mise en veille n’est pas offerte par la passerelle actuelle.' }
+      : { verrou: 'Démonstration' + f + ': l’ordinateur n’a pas été verrouillé.', veille: 'Démonstration' + f + ': l’ordinateur n’a pas été mis en veille.' };
     corps('poste').addEventListener('click', (ev) => {
       const c = ev.target.closest('[data-commande]');
-      if (c) { voiler(c.dataset.commande); c.closest('.bloc').querySelector('.retour').textContent = MESSAGES[c.dataset.commande]; return; }
+      // REEL : la passerelle n'offre ni verrouillage ni veille ; aucun voile ne doit prétendre qu'une action a eu
+      // lieu. Démo seulement : le voile « Verrouillé » reste une mise en scène, déjà annoncée comme simulée.
+      if (c) {
+        if (!REEL) voiler(c.dataset.commande);
+        c.closest('.bloc').querySelector('.retour').textContent = MESSAGES[c.dataset.commande];
+        return;
+      }
       const b = ev.target.closest('[data-poste]');
       if (!b) return;
       const action = b.dataset.poste, cibleP = b.dataset.cible;
       const texteRetour = b.closest('.bloc').querySelector('.retour');
       const p = SOURCE.poste(), app = p.applications[Number(cibleP)];
+      try {
       if (action === 'stop' || action === 'corbeille' || action === 'temporaires') {
         const q = { stop: `Arrêter ${app?.nom || 'cette application'} ?`, corbeille: 'Vider la corbeille de démonstration ?', temporaires: 'Nettoyer les éléments temporaires ?' }[action];
         if (!confirmer(b, texteRetour, q)) return;
       }
       if (action === 'stop' || action === 'relancer') {
         SOURCE.changement('poste', { cle: 'application', cible: Number(cibleP), valeur: action });
-        texteRetour.textContent = `${app?.nom || 'Application'}${f}: ${action === 'stop' ? 'arrêt' : 'relance'} simulé, aucune commande envoyée.`;
+        texteRetour.textContent = REEL ? `${app?.nom || 'Application'}${f}: demande transmise au poste.` : `${app?.nom || 'Application'}${f}: ${action === 'stop' ? 'arrêt' : 'relance'} simulé, aucune commande envoyée.`;
         dessinerPoste();
       } else if (action === 'onglet') {
-        texteRetour.textContent = `${p.onglets[Number(cibleP)] || 'Onglet'}${f}: fermeture simulée.`;
+        texteRetour.textContent = REEL ? `${p.onglets[Number(cibleP)] || 'Onglet'}${f}: fermeture demandée.` : `${p.onglets[Number(cibleP)] || 'Onglet'}${f}: fermeture simulée.`;
         SOURCE.changement('poste', { cle: 'onglet', cible: Number(cibleP) }); dessinerPoste();
       } else if (action === 'fichier') {
-        texteRetour.textContent = `${p.fichiers[Number(cibleP)]?.nom}${f}: ouverture simulée.`;
+        texteRetour.textContent = REEL ? 'L’ouverture des fichiers récents n’est pas offerte par la passerelle actuelle.' : `${p.fichiers[Number(cibleP)]?.nom}${f}: ouverture simulée.`;
       } else if (action === 'alertes') {
         const active = !SOURCE.poste().alertes.actives;
         SOURCE.changement('poste', { cle: 'alertes', valeur: active });
         b.setAttribute('aria-pressed', String(active)); b.querySelector('span').textContent = active ? 'Alertes actives' : 'Alertes coupées';
-        texteRetour.textContent = active ? 'Les alertes de démonstration reprennent.' : 'Les alertes de démonstration sont suspendues.';
+        texteRetour.textContent = REEL ? (active ? 'Les alertes du poste reprennent.' : 'Les alertes du poste sont coupées.') : (active ? 'Les alertes de démonstration reprennent.' : 'Les alertes de démonstration sont suspendues.');
       } else if (action === 'suspension') {
-        SOURCE.changement('poste', { cle: 'suspension', valeur: true }); texteRetour.textContent = 'Suspension simulée pendant une heure.';
+        SOURCE.changement('poste', { cle: 'suspension', valeur: true }); texteRetour.textContent = REEL ? 'Alertes du poste suspendues pendant une heure.' : 'Suspension simulée pendant une heure.';
       } else if (action === 'periode') {
         b.textContent = b.textContent.includes('7') ? 'Voir 24 heures' : 'Voir 7 jours';
         texteRetour.textContent = `Historique simulé${f}: ${SOURCE.historique().semaine.join(', ')} unités.`;
       } else if (action === 'export') {
-        texteRetour.textContent = 'Relevé de démonstration prêt. Aucun fichier n’a été créé.';
+        if (REEL) { SOURCE.exporter(); texteRetour.textContent = 'Choisissez où enregistrer le relevé JSON.'; }
+        else texteRetour.textContent = 'Relevé de démonstration prêt. Aucun fichier n’a été créé.';
       } else if (action === 'file') {
         SOURCE.changement('poste', { cle: 'file', id: cibleP, valeur: 'En cours' }); dessinerPoste();
-        texteRetour.textContent = 'Traitement simulé, aucun travail n’a été lancé.';
+        texteRetour.textContent = REEL ? 'Lancement du traitement demandé.' : 'Traitement simulé, aucun travail n’a été lancé.';
       } else if (action === 'corbeille' || action === 'temporaires') {
         SOURCE.changement('poste', { cle: action }); dessinerPoste();
-        texteRetour.textContent = 'Nettoyage simulé. Aucun fichier n’a été supprimé.';
+        texteRetour.textContent = REEL ? 'Nettoyage demandé au poste.' : 'Nettoyage simulé. Aucun fichier n’a été supprimé.';
       }
+      } catch (erreur) { texteRetour.textContent = erreur.message; }
     });
+    // 'input' (à chaque mouvement du doigt) ne fait que l'affichage local, local et gratuit ; le pont n'est appelé
+    // qu'une fois, sur 'change', quand le geste se termine (relâchement, ou flèches du clavier) : un curseur qui
+    // glisse n'envoie plus une rafale de demandes toutes refusées de la même façon.
     corps('poste').addEventListener('input', (ev) => {
       const r = ev.target;
-      if (r.dataset.curseur) {
+      if (r.dataset.curseur || r.dataset.seuil) {
         r.nextElementSibling.textContent = r.value + f + '%';
-        SOURCE.changement('poste', { cle: r.dataset.curseur, valeur: r.value });
-        // la luminosité n'agit que sur cette page
-        if (r.dataset.curseur === 'luminosite') document.getElementById('ecran').style.filter = r.value < 100 ? `brightness(${r.value / 100})` : '';
-      } else if (r.dataset.seuil) {
-        r.nextElementSibling.textContent = r.value + f + '%';
-        SOURCE.changement('poste', { cle: 'seuil', nom: r.dataset.seuil, valeur: r.value });
+        if (!REEL && r.dataset.curseur === 'luminosite') document.getElementById('ecran').style.filter = r.value < 100 ? `brightness(${r.value / 100})` : '';
       }
+    });
+    corps('poste').addEventListener('change', (ev) => {
+      const r = ev.target;
+      try {
+        if (r.dataset.curseur) {
+          SOURCE.changement('poste', { cle: r.dataset.curseur, valeur: r.value });
+        } else if (r.dataset.seuil) {
+          SOURCE.changement('poste', { cle: 'seuil', nom: r.dataset.seuil, valeur: r.value });
+        }
+      } catch (erreur) { r.closest('.bloc').querySelector('.retour').textContent = erreur.message; }
     });
 
     majDock();
@@ -785,8 +902,12 @@
       etape,
       agent,
       actualiserAgents: dessinerAgents,
+      actualiserMedias: dessinerMedias,
+      actualiserPoste: dessinerPoste,
+      actualiserAppareils: dessinerAppareils,
       ouvrirPartie: (c) => { if (PARTIES[c]) { if (partie === c && !fermeture) return; afficher(c); } },
       fermerPartie: () => fermer(false),
+      retour,
       ouvrirCouronne: (oui) => ouvrirCouronne(Boolean(oui)),
       notifier,
       notice: () => notice,

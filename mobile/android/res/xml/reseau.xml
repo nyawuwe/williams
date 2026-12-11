@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Le clair n'est permis que vers le réseau Tailscale (*.ts.net), pour la liaison directe avec le PC ; partout
+     ailleurs, il est refusé. Le repli par l'adresse 100.x, qu'un domaine ne peut pas décrire ici, est contrôlé par
+     Direct.java (100.64.0.0/10 seulement). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">ts.net</domain>
+    </domain-config>
+</network-security-config>

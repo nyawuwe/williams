@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- barre de navigation blanche à icônes sombres : possible à partir d'Android 8.1 -->
+    <style name="Faucon" parent="Faucon.Base">
+        <item name="android:navigationBarColor">@color/page</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+
+    <style name="Faucon.Visionneuse" parent="Faucon.Visionneuse.Base">
+        <item name="android:navigationBarColor">@color/encre</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>
