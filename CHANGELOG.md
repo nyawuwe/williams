@@ -4,6 +4,10 @@ Les versions de Williams pour Android, de la plus récente à la plus ancienne. 
 `v<version>` dans le dépôt et son APK signée dans les [Releases](https://github.com/nyawuwe/williams/releases).
 Le code de version Android croît d’une version à l’autre : c’est le premier argument de `mobile/construire-2.sh`.
 
+## 3.0.3 (11/12/2026, code de version 12)
+
+- Le vocal s’enregistre en mono, à 44,1 kHz et 96 kbit/s, au lieu de la qualité téléphonique de 8 kHz.
+
 ## 3.0.2 (11/12/2026, code de version 11)
 
 - Faire glisser un message le cite au-dessus du champ, avec un repère et une double vibration.

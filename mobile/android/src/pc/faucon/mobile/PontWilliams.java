@@ -272,6 +272,9 @@ public final class PontWilliams {
         r.setAudioSource(MediaRecorder.AudioSource.MIC);
         r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
         r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
+        r.setAudioChannels(1);
+        r.setAudioSamplingRate(44100);
+        r.setAudioEncodingBitRate(96000);
         r.setOutputFile(f.getPath());
         try {
             r.prepare();
