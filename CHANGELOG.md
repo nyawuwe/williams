@@ -4,6 +4,14 @@ Les versions de Williams pour Android, de la plus récente à la plus ancienne. 
 `v<version>` dans le dépôt et son APK signée dans les [Releases](https://github.com/nyawuwe/williams/releases).
 Le code de version Android croît d’une version à l’autre : c’est le premier argument de `mobile/construire-2.sh`.
 
+## 3.0.2 (11/12/2026, code de version 11)
+
+- Faire glisser un message le cite au-dessus du champ, avec un repère et une double vibration.
+- Le champ de saisie n’a plus de limite : il grandit jusqu’à six lignes, puis défile.
+- Le fond dérive en douceur et les panneaux naissent du bouton touché.
+- Messages vocaux : enregistrement et envoi depuis la pastille de l’accueil, lecture des vocaux reçus.
+- Nouvelles autorisations : micro et vibration.
+
 ## 3.0.1 (11/12/2026, code de version 10)
 
 - Nouvelle icône : Williams en boule avec son halo, capturés sur l’application dans leurs vraies couleurs.

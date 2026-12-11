@@ -1,11 +1,14 @@
 package pc.faucon.mobile;
 
+import android.Manifest;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.media.MediaRecorder;
 import android.net.Uri;
 import android.os.SystemClock;
 import android.provider.OpenableColumns;
@@ -54,7 +57,7 @@ public final class PontWilliams {
      */
     private static final Set<String> SUR_GESTE = new HashSet<>(Arrays.asList("envoyer", "choisirPiece", "reagir",
             "transferer", "lierPoste", "oublierPoste", "appairer", "oublierAppareil", "actionPoste",
-            "exporterPoste", "ouvrirLien", "copier"));
+            "exporterPoste", "ouvrirLien", "copier", "commencerVocal"));
     private static final long GESTE_MS = 3000;
     private final Principal activite;
     private final Lien lien;
@@ -109,6 +112,8 @@ public final class PontWilliams {
                 case "agents": return agents().toString();
                 case "envoyer": return envoyer(p).toString();
                 case "choisirPiece": return choisirPiece(p).toString();
+                case "commencerVocal": return commencerVocal().toString();
+                case "terminerVocal": return terminerVocal(p).toString();
                 case "pretVisuel": activite.runOnUiThread(activite::pageDessinee); return new JSONObject().toString();
                 case "reagir": return reagir(p).toString();
                 case "transferer": return transferer(p).toString();
@@ -239,7 +244,7 @@ public final class PontWilliams {
     private JSONObject envoyer(JSONObject p) throws JSONException {
         verifierEnvoi();
         String texte = p.optString("texte").trim();
-        if (texte.isEmpty() || texte.length() > 4000) throw new IllegalStateException("Le message est vide ou trop long.");
+        if (texte.isEmpty()) throw new IllegalStateException("Le message est vide.");
         String destinataire = p.optString("destinataire", "techlead");
         if (!destinataire.matches("techlead|agy|note|kevin|releve|garde|prime|session-[a-z0-9-]+")) {
             throw new IllegalStateException("Destinataire inconnu.");
@@ -248,6 +253,51 @@ public final class PontWilliams {
         String cite = citation != null ? citation.optString("id") : "";
         String r = Coeur.envoyer(prefixe(destinataire) + texte, cite);
         return messageEnvoye(r);
+    }
+
+    // message vocal : la 2.4.1 n'en envoyait aucun (recherche confirmée), donc pas de format à reprendre ; seul le
+    // MIME audio/* compte pour qu'il s'affiche « Message vocal » (Fil.java côté 2.4.1, même logique ici)
+    private MediaRecorder enregistreur;
+    private File fichierVocal;
+    private long debutVocal;
+    private static final long VOCAL_MIN_MS = 500;
+
+    private JSONObject commencerVocal() throws JSONException {
+        if (activite.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            throw new IllegalStateException("Autorisez le micro dans les réglages de l'application.");
+        }
+        if (enregistreur != null) throw new IllegalStateException("Un enregistrement est déjà en cours.");
+        File f = new File(activite.getCacheDir(), "vocal-williams.m4a");
+        MediaRecorder r = new MediaRecorder();
+        r.setAudioSource(MediaRecorder.AudioSource.MIC);
+        r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
+        r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
+        r.setOutputFile(f.getPath());
+        try {
+            r.prepare();
+            r.start();
+        } catch (IOException e) {
+            r.release();
+            throw new IllegalStateException("Le microphone n'a pas pu démarrer.");
+        }
+        enregistreur = r; fichierVocal = f; debutVocal = SystemClock.uptimeMillis();
+        return new JSONObject();
+    }
+
+    private JSONObject terminerVocal(JSONObject p) throws JSONException {
+        MediaRecorder r = enregistreur;
+        File f = fichierVocal;
+        enregistreur = null; fichierVocal = null;
+        if (r == null || f == null) throw new IllegalStateException("Aucun enregistrement en cours.");
+        long duree = SystemClock.uptimeMillis() - debutVocal;
+        boolean annuler = p.optBoolean("annuler", false);
+        try { r.stop(); } catch (RuntimeException e) { annuler = true; }
+        r.release();
+        if (annuler || duree < VOCAL_MIN_MS) { f.delete(); return new JSONObject().put("annulee", true); }
+        try {
+            verifierEnvoi();
+            return messageEnvoye(Coeur.envoyerFichier(f.getPath(), "audio/mp4", "", ""));
+        } finally { f.delete(); }
     }
 
     private JSONObject messageEnvoye(String r) throws JSONException {
@@ -384,7 +434,7 @@ public final class PontWilliams {
         if (!nom.equals("destinataire") && !nom.equals("numero_appairage") && !nom.startsWith("brouillon_")) throw new IllegalStateException("Préférence inconnue.");
         if (p.has("valeur")) {
             String valeur = p.optString("valeur");
-            if (valeur.length() > 4000) throw new IllegalStateException("Brouillon trop long.");
+            if (valeur.length() > 20000) throw new IllegalStateException("Brouillon trop long.");
             prefs.edit().putString(nom, valeur).apply();
             return new JSONObject().put("valeur", valeur);
         }

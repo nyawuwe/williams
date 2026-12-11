@@ -11,6 +11,7 @@
     couronne: '<circle cx="4.5" cy="15.5" r="2"/><circle cx="9" cy="8.5" r="2"/><circle cx="15" cy="8.5" r="2"/><circle cx="19.5" cy="15.5" r="2"/>',
     haut: '<path d="m18 15-6-6-6 6"/>',
     fermer: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    micro: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/>',
     retour: '<path d="m15 18-6-6 6-6"/>',
     discussion: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
     agents: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
@@ -207,11 +208,13 @@
       '<div id="dock" class="verre">' +
         `<button type="button" class="dock-rond" aria-label="Parties" aria-expanded="false" aria-controls="couronne">${svg(I.couronne)}</button>` +
         `<button type="button" class="dock-texte" aria-controls="vue" aria-expanded="false"><span class="dock-libelle">Écrire à Williams</span><span class="dock-fleche">${svg(I.haut)}</span></button>` +
+        (REEL ? `<button type="button" class="dock-micro" aria-label="Message vocal, maintenir pour enregistrer">${svg(I.micro)}</button>` : '') +
       '</div>';
     document.body.appendChild(basEl);
     const couronne = basEl.querySelector('#couronne'), pastilles = [...couronne.querySelectorAll('.pastille')];
     const dock = basEl.querySelector('#dock'), rond = dock.querySelector('.dock-rond'), texte = dock.querySelector('.dock-texte');
     const libelle = dock.querySelector('.dock-libelle');
+    const micro = dock.querySelector('.dock-micro');
     couronne.inert = true;
 
     // ---------- navigation à côté de la boule : colonne (ordinateur) ou rangée (téléphone) ----------
@@ -256,6 +259,28 @@
       Object.assign(vue.style, { left: px(cible.x), top: px(cible.y), width: px(cible.w), height: px(cible.h), borderRadius: px(cible.r) });
       rail.dataset.forme = large() ? 'colonne' : 'rangee';
       boule.dataset.forme = rail.dataset.forme;
+    }
+    // ---------- panneau morphique : il grandit depuis le bouton touché et s'y referme (comme sur l'ordinateur) ----------
+    // poserVue() pose déjà la forme de repos (cible) ; morpher() rejoue juste, par-dessus, une transition de forme
+    // entre le rectangle de départ et celui de repos. N'anime jamais transform ni opacity du panneau lui-même :
+    // ces deux propriétés restent au seul calcul de pousser(), piloté image par image par le rendu de Williams.
+    const rectDe = (el) => { const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height, r: Math.min(b.width, b.height) / 2 }; };
+    let animsV = [];
+    function morpher(de, vers, ouvrir) {
+      animsV.forEach((a) => a.cancel()); animsV = [];
+      if (reduit.matches) return;
+      const jouer = (el, images, duree, delai, courbe) => animsV.push(el.animate(images, { duration: duree, delay: delai, easing: courbe, fill: 'backwards' }));
+      if (ouvrir) {
+        jouer(vue, { left: [px(de.x), px(vers.x)], width: [px(de.w), px(vers.w)] }, 460, 0, 'cubic-bezier(.45,0,.15,1.06)');
+        jouer(vue, { top: [px(de.y), px(vers.y)], height: [px(de.h), px(vers.h)] }, 500, 70, 'cubic-bezier(.45,0,.15,1.04)');
+        jouer(vue, { borderRadius: [px(de.r), px(vers.r)] }, 520, 0, 'ease-in-out');
+        jouer(cadre, { opacity: [0, 1], transform: ['translateY(8px)', 'none'] }, 260, 320, 'ease-out');
+      } else {
+        jouer(cadre, { opacity: [getComputedStyle(cadre).opacity, 0] }, 160, 0, 'ease-in');
+        jouer(vue, { top: [px(de.y), px(vers.y)], height: [px(de.h), px(vers.h)] }, 440, 0, 'cubic-bezier(.5,0,.2,1)');
+        jouer(vue, { left: [px(de.x), px(vers.x)], width: [px(de.w), px(vers.w)] }, 480, 70, 'cubic-bezier(.45,0,.15,1.08)');
+        jouer(vue, { borderRadius: [px(de.r), px(vers.r)] }, 480, 0, 'ease-in-out');
+      }
     }
     poserVue();
     const dockRepos = () => ({ x: innerWidth / 2 - DOCK.l / 2, y: innerHeight - (large() ? 46 : 38) - DOCK.h, w: DOCK.l, h: DOCK.h });
@@ -342,7 +367,8 @@
       if (boule.dataset.r !== String(Math.round(r))) { boule.dataset.r = String(Math.round(r)); boule.style.width = boule.style.height = px(2 * Math.round(r)); }
     };
 
-    function afficher(c) {
+    let dernierOrigine = null;
+    function afficher(c, origine) {
       if (partie === c && !fermeture) { fermer(true); return; }   // l'onglet actif ramène Williams au centre
       if (REEL && c === 'poste') {
         SOURCE.actualiserPoste(); dessinerPoste();
@@ -365,7 +391,10 @@
         // panneau déjà ouvert : seul le contenu change
         if (!reduit.matches) corps(c).animate({ opacity: [0, 1], transform: ['translate3d(0, 8px, 0)', 'none'] }, { duration: 260, easing: 'cubic-bezier(.3,1.25,.5,1)' });
       } else {
+        dernierOrigine = origine || dock;
+        const de = rectDe(dernierOrigine);
         poserVue();
+        morpher(de, cible, true);
         vue.dataset.etat = 'ouvert'; vue.inert = false;
         derniere = { dx: -1, dy: -1, o: -1, r: -1 };
         if (reduit.matches) {
@@ -391,6 +420,7 @@
       // le dock reste transparent (mais atteignable au clavier) tant que le panneau n'a pas presque disparu :
       // les deux ne se croisent jamais à l'écran
       delete basEl.dataset.masque; basEl.inert = false; basEl.dataset.retour = 'true';
+      morpher(rectDe(vue), rectDe(dernierOrigine || dock), false);
       if (reduit.matches) {
         const a = vue.animate({ opacity: [1, 0] }, { duration: 240, easing: 'linear', fill: 'forwards' });
         rail.animate({ opacity: [1, 0] }, { duration: 240, easing: 'linear' });
@@ -409,9 +439,39 @@
 
     // ---------- commandes ----------
     rond.addEventListener('click', () => { ouvrirCouronne(!estOuverte()); if (estOuverte()) pastilles[0].focus({ preventScroll: true }); });
-    texte.addEventListener('click', () => afficher('discussion'));
-    for (const p of pastilles) p.addEventListener('click', () => afficher(p.dataset.partie));
-    for (const o of onglets) o.addEventListener('click', () => afficher(o.dataset.partie));
+    texte.addEventListener('click', () => afficher('discussion', texte));
+    // message vocal depuis l'accueil : maintenir le micro enregistre, glisser le pouce loin du bouton annule
+    // (comme WhatsApp), relâcher envoie. Nouveau dans cette version : la 2.4.1 n'enregistrait pas elle-même.
+    if (micro) {
+      const SEUIL_ANNULATION = 80;
+      let pidVocal = null, departXVocal = 0, enregistre = false;
+      micro.addEventListener('pointerdown', (ev) => {
+        if (pidVocal !== null) return;
+        pidVocal = ev.pointerId; departXVocal = ev.clientX;
+        try { SOURCE.commencerVocal(); enregistre = true; micro.classList.add('enregistre'); }
+        catch (erreur) { pidVocal = null; notifier(erreur.message); }
+      });
+      micro.addEventListener('pointermove', (ev) => {
+        if (ev.pointerId !== pidVocal || !enregistre) return;
+        micro.classList.toggle('annulation', Math.abs(ev.clientX - departXVocal) > SEUIL_ANNULATION);
+      });
+      const relacherVocal = (ev) => {
+        if (ev.pointerId !== pidVocal) return;
+        const annuler = micro.classList.contains('annulation');
+        pidVocal = null;
+        micro.classList.remove('enregistre', 'annulation');
+        if (!enregistre) return;
+        enregistre = false;
+        try {
+          const r = SOURCE.terminerVocal(annuler);
+          notifier(r.annulee ? (annuler ? 'Message vocal annulé.' : 'Message vocal trop court, annulé.') : 'Message vocal envoyé.');
+        } catch (erreur) { notifier(erreur.message); }
+      };
+      micro.addEventListener('pointerup', relacherVocal);
+      micro.addEventListener('pointercancel', relacherVocal);
+    }
+    for (const p of pastilles) p.addEventListener('click', () => afficher(p.dataset.partie, p));
+    for (const o of onglets) o.addEventListener('click', () => afficher(o.dataset.partie, o));
     vue.querySelector('.vue-fermer').addEventListener('click', () => fermer(true));
     boule.addEventListener('click', () => fermer(true));
     // Échap, et le retour du téléphone dans l'application : la couronne se referme, sinon la partie ouverte

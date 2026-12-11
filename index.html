@@ -76,6 +76,11 @@
   .dock-libelle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .dock-fleche { display: grid; color: var(--encre-3); }
   .dock-rond:active, .dock-texte:active { transform: scale(.97); }
+  .dock-micro { position: relative; z-index: 1; flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; background: rgba(255, 255, 255, .7); border: 0; border-radius: 20px; box-shadow: inset 0 0 0 1px var(--filet); color: var(--encre-2); cursor: pointer; touch-action: none; transition: transform .22s var(--rebond), background .18s, color .18s; }
+  .dock-micro:hover { background: #fff; color: var(--encre); }
+  .dock-micro.enregistre { background: #c0392b; color: #fff; transform: scale(1.1); }
+  .dock-micro.annulation { background: var(--encre-3); color: #fff; transform: scale(.92); }
+  @media (prefers-reduced-motion: reduce) { .dock-micro { transition: background .18s, color .18s; } .dock-micro.enregistre, .dock-micro.annulation { transform: none; } }
 
   /* ---------- couronne : six pastilles sur un arc au-dessus du dock ---------- */
   #couronne { position: absolute; left: 0; top: 0; }
@@ -275,13 +280,15 @@
   /* nom de l'auteur et accusé de réception, posés à même le verre : un voile blanc à leur mesure */
   .conv-message-tete { width: fit-content; padding: 1px 8px; border-radius: 9px; background: rgba(255, 255, 255, .62); font-size: 13px; line-height: 16px; font-weight: 500; color: var(--encre-2); }
   .conv-accuse-texte { width: fit-content; margin: 0; padding: 1px 8px; border-radius: 10px; background: rgba(255, 255, 255, .62); font-size: 13px; line-height: 18px; color: var(--encre-2); }
-  .conv-rangee { display: flex; align-items: center; gap: 6px; max-width: min(640px, 92%); }
+  .conv-rangee { position: relative; display: flex; align-items: center; gap: 6px; max-width: min(640px, 92%); }
+  .conv-citer-badge { position: absolute; top: 50%; left: 0; width: 30px; height: 30px; margin: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: var(--encre); color: #fff; opacity: 0; transform: translate(-50%, -50%) scale(.85); pointer-events: none; z-index: 1; }
+  .conv-citer-badge[hidden] { display: none; }
   .conv-message[data-auteur=vous] .conv-rangee { flex-direction: row-reverse; }
   /* bulle : verre léger posé sur le verre du panneau (liseré blanc, reflet en haut), sans second filtre */
   .msg { position: relative; min-width: 0; box-sizing: border-box; padding: 10px 14px; border-radius: 20px 20px 20px 6px; color: var(--encre); overflow-wrap: anywhere;
     background: linear-gradient(180deg, rgba(255, 255, 255, .74), rgba(255, 255, 255, .52));
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .9), inset 0 1px 0 #fff, 0 0 0 .5px rgba(23, 23, 26, .1), 0 8px 20px -12px rgba(23, 23, 26, .3);
-    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: pan-y; }
   .msg-vous { border-radius: 20px 20px 6px 20px; background: linear-gradient(180deg, rgba(236, 241, 250, .8), rgba(224, 231, 244, .62)); }
   .conv-texte { font-size: 15px; line-height: 22px; white-space: pre-wrap; }
   .conv-texte span { animation: mot .24s ease-out; }
@@ -325,15 +332,16 @@
   .conv-aperçu { flex: none; padding: 0 24px 4px; font-size: 13px; line-height: 18px; color: var(--encre-3); }
   .conv-aperçu:empty { display: none; }
   .conv-saisie { flex: none; margin: 0; padding: 12px 20px 16px; border-top: 1px solid var(--filet); }
-  .conv-champ { display: flex; align-items: center; gap: 6px; height: 50px; padding: 0 7px; box-sizing: border-box; border-radius: 16px; background: rgba(255, 255, 255, .88); box-shadow: inset 0 0 0 1px var(--filet-2), 0 1px 2px rgba(23, 23, 26, .05);  }
+  .conv-champ { display: flex; align-items: flex-end; gap: 6px; min-height: 50px; padding: 0 7px; box-sizing: border-box; border-radius: 16px; background: rgba(255, 255, 255, .88); box-shadow: inset 0 0 0 1px var(--filet-2), 0 1px 2px rgba(23, 23, 26, .05);  }
   .conv-champ:focus-within { box-shadow: inset 0 0 0 1.5px var(--encre-3); }
   .conv-champ :focus-visible, .recherche :focus-visible { outline: none; }
-  .conv-destinataire { flex: none; max-width: 120px; height: 36px; padding: 0 26px 0 10px; border: 0; border-radius: 10px; appearance: none; -webkit-appearance: none; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  .conv-destinataire { flex: none; align-self: center; max-width: 120px; height: 36px; padding: 0 26px 0 10px; border: 0; border-radius: 10px; appearance: none; -webkit-appearance: none; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     background: rgba(23, 23, 26, .05) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2354545c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 7px center / 14px;
     color: var(--encre-2); font-size: 13px; }
-  .conv-champ input { flex: 1; min-width: 0; height: 100%; padding: 0 6px; background: none; border: 0; outline: none; color: var(--encre); font-size: 16px !important; }
-  #vue .conv-champ input:focus-visible { outline: none; }
-  .conv-champ input::placeholder { color: var(--encre-3); }
+  /* champ de message : grandit avec le texte jusqu'à 6 lignes (comme la 2.4.1, Conversation.java setMaxLines(6)), puis défile en interne */
+  .conv-champ textarea { flex: 1; min-width: 0; box-sizing: border-box; height: 36px; max-height: 136px; margin: 7px 0; padding: 8px 6px; resize: none; overflow-y: auto; background: none; border: 0; outline: none; color: var(--encre); font: 16px / 20px inherit; font-family: inherit; }
+  #vue .conv-champ textarea:focus-visible { outline: none; }
+  .conv-champ textarea::placeholder { color: var(--encre-3); }
   .conv-joindre { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--encre-2); cursor: pointer; }
   .conv-joindre:hover { background: rgba(23, 23, 26, .06); }
   .conv-envoyer { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; background: var(--encre); border: 0; border-radius: 12px; color: #fff !important; cursor: pointer; transition: transform .22s var(--rebond); }

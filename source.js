@@ -231,11 +231,6 @@
           rechargerMessages(); rechargerAgents();
           return clone(r.m);
         }
-        if (type === 'piece') {
-          const r = appel('envoyerPiece', donnees);
-          rechargerMessages(); rechargerAgents();
-          return clone(r.m);
-        }
         if (type === 'transfert') {
           const r = appel('transferer', donnees);
           rechargerMessages(); rechargerAgents();
@@ -271,6 +266,10 @@
         return appel('preference', { nom }).valeur;
       },
       choisirPiece(donnees) { return appel('choisirPiece', donnees); },
+      // message vocal : commencerVocal lance l'enregistrement natif (geste requis), terminerVocal l'arrête ;
+      // le résultat (envoyé, échoué, trop court) arrive en évènement 'vocal', comme pour les pièces jointes
+      commencerVocal() { return appel('commencerVocal'); },
+      terminerVocal(annuler) { return appel('terminerVocal', { annuler: Boolean(annuler) }); },
       ouvrirMedia(m, liste) { appel('ouvrirMedia', { id: m.id, liste: liste.map((x) => x.id) }); },
       copier(texte) { appel('copier', { texte }); },
       ouvrirLien(url) { appel('ouvrirLien', { url }); },
@@ -282,7 +281,7 @@
 
     global.SourceWilliamsEvenement = (e) => {
       try {
-        if (['message', 'maj', 'historique', 'pret', 'piece'].includes(e.type)) {
+        if (['message', 'maj', 'historique', 'pret', 'piece', 'vocal'].includes(e.type)) {
           rechargerMessages(); rechargerAgents();
         }
         if (e.type === 'etat' || e.type === 'appaire' || e.type === 'deconnecte' || e.type === 'pret') etat = appel('etat');

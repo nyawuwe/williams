@@ -245,6 +245,7 @@ public final class Principal extends Activity implements Lien.Ecouteur {
                     // tracé du buste.
                     construireWeb();
                     demanderNotifications();
+                    demanderMicro();
                 }
             } else {
                 attente.setText("La session n'a pas pu s'ouvrir : " + lien.erreur());
@@ -385,5 +386,13 @@ public final class Principal extends Activity implements Lien.Ecouteur {
         if (p.getBoolean("notifications_demandees", false)) return;
         p.edit().putBoolean("notifications_demandees", true).apply();
         requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 7);
+    }
+
+    private void demanderMicro() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return;
+        SharedPreferences p = getSharedPreferences("faucon", MODE_PRIVATE);
+        if (p.getBoolean("micro_demande", false)) return;
+        p.edit().putBoolean("micro_demande", true).apply();
+        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 8);
     }
 }

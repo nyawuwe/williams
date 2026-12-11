@@ -9,6 +9,9 @@
   const ICONE_ENVOI = icone('<path d="M12 19V5"/><path d="m5 12 7-7 7 7"/>');
   const ICONE_PIECE = icone('<path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l8.6-8.6a4 4 0 0 1 5.7 5.7l-8.6 8.6a2 2 0 0 1-2.8-2.8l8.5-8.5"/>');
   const ICONE_PLUS = icone('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>');
+  const ICONE_CITER = icone('<path d="M9 14 4 9l5-5"/><path d="M4 9h10a4 4 0 0 1 4 4v3"/>');
+  // comme la 2.4.1 (ListeMessages.java) : glissement vers la droite pour citer, seuil et course en dp
+  const GESTE_SEUIL = 56, GESTE_MAX = 84, GESTE_AMORTI = 0.65;
   const heureMaintenant = () => new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
   // ---------- réponses simulées ----------
@@ -84,7 +87,7 @@
           '<div class="conv-aperçu" role="status"></div>' +
           '<form class="conv-saisie" autocomplete="off"><div class="conv-champ">' +
             '<select name="destinataire" class="conv-destinataire" aria-label="Destinataire"><option>Williams</option><option>Recherche</option><option>Rédaction</option><option>Code</option><option>Agenda</option></select>' +
-            '<input type="text" name="message" placeholder="Écrire à Williams" aria-label="Message pour Williams" maxlength="400" enterkeyhint="send" data-focus>' +
+            '<textarea name="message" rows="1" placeholder="Écrire à Williams" aria-label="Message pour Williams" enterkeyhint="send" data-focus></textarea>' +
             `<button type="button" class="conv-joindre" data-conv="joindre" aria-label="Joindre une pièce">${ICONE_PIECE}</button><button type="submit" class="conv-envoyer" aria-label="Envoyer" disabled>${ICONE_ENVOI}</button></div></form>` +
         '</div>' +
         '<aside class="conv-cote" aria-label="Outils du fil">' +
@@ -514,6 +517,57 @@
       for (const t of ['pointerup', 'pointercancel', 'pointerleave']) bulle.addEventListener(t, () => clearTimeout(presse));
       rangee.appendChild(plus);
       article.appendChild(menu);
+      activerGlissementCitation(rangee, bulle, m, () => clearTimeout(presse));
+    }
+    // glissement vers la droite pour citer, comme la 2.4.1 : seuil, course et amortissement identiques (GESTE_*),
+    // badge qui grossit et devient opaque en approchant du seuil, bulle qui revient en ressort au relâchement
+    function activerGlissementCitation(rangee, bulle, m, annulerAppuiLong) {
+      const badge = document.createElement('button'); badge.type = 'button'; badge.className = 'conv-citer-badge';
+      badge.hidden = true; badge.tabIndex = -1; badge.setAttribute('aria-hidden', 'true'); badge.innerHTML = ICONE_CITER;
+      rangee.insertBefore(badge, bulle);
+      let pid = null, depart = 0, departY = 0, actif = false, decalage = 0, franchi = false;
+      const majBadge = () => {
+        const k = Math.min(1, decalage / GESTE_SEUIL);
+        const [sMin, sMax] = reduit.matches ? [1, 1.08] : [0.85, 1.12];
+        badge.style.left = (bulle.offsetLeft - decalage * 0.5).toFixed(1) + 'px';
+        badge.style.opacity = String(k);
+        badge.style.transform = `translate(-50%, -50%) scale(${(sMin + (sMax - sMin) * k).toFixed(3)})`;
+      };
+      const ressort = () => {
+        bulle.style.transition = reduit.matches ? 'none' : 'transform .18s ease-out';
+        bulle.style.transform = '';
+        badge.hidden = true; badge.style.opacity = '0';
+        setTimeout(() => { bulle.style.transition = ''; }, 200);
+      };
+      bulle.addEventListener('pointerdown', (ev) => {
+        if (ev.pointerType === 'mouse') return;
+        pid = ev.pointerId; depart = ev.clientX; departY = ev.clientY; actif = false; franchi = false; decalage = 0;
+      });
+      bulle.addEventListener('pointermove', (ev) => {
+        if (ev.pointerId !== pid) return;
+        const dx = ev.clientX - depart, dy = ev.clientY - departY;
+        if (!actif) {
+          if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { pid = null; return; }   // scroll vertical : on laisse faire
+          if (dx > 10 && dx > Math.abs(dy) * 1.25) { actif = true; annulerAppuiLong(); badge.hidden = false; bulle.style.transition = 'none'; }
+          else return;
+        }
+        if (dx <= 0) { pid = null; actif = false; decalage = 0; ressort(); return; }
+        decalage = Math.max(0, Math.min(GESTE_MAX, dx * GESTE_AMORTI));
+        const franchitMaintenant = decalage >= GESTE_SEUIL;
+        if (franchitMaintenant && !franchi) navigator.vibrate?.(10);
+        franchi = franchitMaintenant;
+        bulle.style.transform = `translateX(${decalage.toFixed(1)}px)`;
+        majBadge();
+      });
+      const terminer = (ev) => {
+        if (ev.pointerId !== pid) return;
+        const declencher = actif && franchi;
+        pid = null; actif = false;
+        ressort();
+        if (declencher) { navigator.vibrate?.(15); actionMessage('citer', m, null, null); }
+      };
+      bulle.addEventListener('pointerup', terminer);
+      bulle.addEventListener('pointercancel', (ev) => { if (ev.pointerId === pid) { pid = null; actif = false; ressort(); } });
     }
     document.addEventListener('pointerdown', (ev) => { if (!ev.target.closest?.('.conv-menu, .conv-plus, .msg')) fermerMenus(); });
     fil.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && fil.querySelector('.menu-ouvert')) { fermerMenus(); ev.stopPropagation(); } });
@@ -527,8 +581,14 @@
     const historique = [];
     let occupe = false, retourNeutre = 0;
     const majEnvoi = () => { envoi.disabled = occupe || !champ.value.trim(); };
-    champ.addEventListener('input', majEnvoi);
-    majEnvoi();   // synchronise le bouton avec le champ tel qu'il est déjà rempli (brouillon restauré plus haut)
+    // comme la 2.4.1 (EditText.setMaxLines(6)) : le champ grandit avec le texte jusqu'à 6 lignes, puis défile
+    const ajusterHauteur = () => { champ.style.height = 'auto'; champ.style.height = Math.min(champ.scrollHeight, 136) + 'px'; };
+    champ.addEventListener('input', () => { majEnvoi(); ajusterHauteur(); });
+    // Entrée envoie, Maj+Entrée insère un saut de ligne (le champ est désormais multiligne)
+    champ.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); if (!envoi.disabled) form.requestSubmit(); }
+    });
+    majEnvoi(); ajusterHauteur();   // synchronise bouton et hauteur avec le champ tel qu'il est déjà rempli (brouillon restauré plus haut)
 
     if (!REEL) {
       messageElement({ id: 'accueil', agent: 'redaction', auteur: 'williams', texte: 'Bonjour, je suis Williams. Écrivez-moi, je vous réponds.',
@@ -551,14 +611,14 @@
           const m = SOURCE.changement('message', { texte, citation: citationActive, destinataire: destinataire.value });
           apparaitre(messageElement(m));
           SOURCE.preference('brouillon_' + destinataire.value, '');
-          champ.value = ''; citation.hidden = true; citationActive = null; apercu.textContent = '';
+          champ.value = ''; ajusterHauteur(); citation.hidden = true; citationActive = null; apercu.textContent = '';
           options.choisirEmotion('ecoute'); options.statut('repos'); defiler();
         } catch (erreur) {
-          champ.value = texte; apercu.textContent = erreur.message; options.statut('nouveau');
+          champ.value = texte; ajusterHauteur(); apercu.textContent = erreur.message; options.statut('nouveau');
         } finally { occupe = false; majEnvoi(); }
         return;
       }
-      occupe = true; champ.value = ''; majEnvoi();
+      occupe = true; champ.value = ''; ajusterHauteur(); majEnvoi();
       suggestions.remove();
       if (recherche) { recherche = ''; barreRecherche.value = ''; appliquerFiltres(); }
       const mVous = SOURCE.changement('message', { texte, citation: citationActive });
