@@ -153,21 +153,31 @@
   let nVerre = 0;
   const filtres = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   filtres.setAttribute('class', 'verre-filtres'); filtres.setAttribute('aria-hidden', 'true'); filtres.setAttribute('width', '0'); filtres.setAttribute('height', '0');
+  // reconstruire ce filtre coute cher (SVG tissé a la main, feDisplacementMap, feImage vers des PNG generes) : mesure
+  // sur Edge, de 100 a 340 ms par reconstruction (essais/mesures/3.0.7/*.json, ResizeObserverCallback). Le panneau
+  // anime sa taille pendant 440 a 520 ms (morpher(), plus haut) : sans filtre a cette etape, ResizeObserver y
+  // declenchait une reconstruction COMPLETE a chaque image, bloquant le thread principal l'essentiel de l'ouverture.
+  // On ne reconstruit donc qu'une fois la taille stabilisee (attente courte, invisible ; le dernier etat gagne).
+  const attenteVerre = new Map();
   const suiviVerre = new ResizeObserver((entrees) => {
     for (const e of entrees) {
       const el = e.target, w = Math.round(el.offsetWidth), h = Math.round(el.offsetHeight);
+      clearTimeout(attenteVerre.get(el));
       if (!w && !h) continue;   // masqué : il garde son filtre pour sa prochaine apparition
       if (w < 2 * B || h < 2 * B) { el.style.removeProperty('--refraction'); delete el.dataset.verreTaille; continue; }
-      if (!el.dataset.verre) el.dataset.verre = 'verre-' + ++nVerre;
-      const r = Math.max(B, Math.min(Math.round(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0), Math.floor(w / 2), Math.floor(h / 2)));
-      const id = el.dataset.verre, cle = w + 'x' + h + 'r' + r;
-      if (el.dataset.verreTaille === cle) continue;
-      el.dataset.verreTaille = cle;
-      filtres.querySelector('#' + id)?.remove();
-      filtres.insertAdjacentHTML('beforeend', filtreVerre(id, w, h, r));
-      el.style.setProperty('--refraction', `url(#${id})`);
+      attenteVerre.set(el, setTimeout(() => reconstruireVerre(el, w, h), 90));
     }
   });
+  function reconstruireVerre(el, w, h) {
+    if (!el.dataset.verre) el.dataset.verre = 'verre-' + ++nVerre;
+    const r = Math.max(B, Math.min(Math.round(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0), Math.floor(w / 2), Math.floor(h / 2)));
+    const id = el.dataset.verre, cle = w + 'x' + h + 'r' + r;
+    if (el.dataset.verreTaille === cle) return;
+    el.dataset.verreTaille = cle;
+    filtres.querySelector('#' + id)?.remove();
+    filtres.insertAdjacentHTML('beforeend', filtreVerre(id, w, h, r));
+    el.style.setProperty('--refraction', `url(#${id})`);
+  }
   function refracter(racine) { for (const el of racine.querySelectorAll ? [racine, ...racine.querySelectorAll('.verre')] : []) if (el.classList?.contains('verre') && !el.classList.contains('bille')) suiviVerre.observe(el); }
 
   // ---------- source unique : démonstration sur le web, cœur Faucon dans l'APK ----------
@@ -318,14 +328,19 @@
         indicateur.getAnimations().forEach((a) => a.cancel());
         indicateur.style.transform = cible; indicateurPose = true; return;
       }
+      // courbe et paliers (40 %, 75 %, 420 ms) repris de la pastille glissante d'un autre projet (styles-*.css,
+      // @keyframes ll-pilule-laterale et ll-glisse-rebond : scaleY .92 à 40 %, 1.05 à 75 %, cubic-bezier(.34,1.56,.64,1)) :
+      // l'amplitude y est discrète (quelques pour cent), c'est la courbe à fort rebond qui donne le liquide, pas un
+      // étirement large. Étirement dans l'axe du mouvement, légèrement accentué car notre pastille se déplace sur une
+      // plus longue course que la leur.
       const depart = indicateur.style.transform || cible;
       const horizontale = rail.dataset.forme === 'rangee';
-      const etire = horizontale ? 'scaleX(1.32) scaleY(.82)' : 'scaleY(1.32) scaleX(.82)';
-      const reprend = horizontale ? 'scaleX(.94) scaleY(1.05)' : 'scaleY(.94) scaleX(1.05)';
+      const etire = horizontale ? 'scaleX(1.12) scaleY(.90)' : 'scaleY(1.12) scaleX(.90)';
+      const reprend = horizontale ? 'scaleX(.97) scaleY(1.03)' : 'scaleY(.97) scaleX(1.03)';
       indicateur.style.transform = cible; indicateurPose = true;
       indicateur.animate(
-        [{ transform: depart }, { transform: `${cible} ${etire}`, offset: .42 }, { transform: `${cible} ${reprend}`, offset: .78 }, { transform: cible }],
-        { duration: 380, easing: 'cubic-bezier(.3,1.2,.5,1)' }
+        [{ transform: depart }, { transform: `${cible} ${etire}`, offset: .40 }, { transform: `${cible} ${reprend}`, offset: .75 }, { transform: cible }],
+        { duration: 420, easing: 'cubic-bezier(.34,1.56,.64,1)' }
       );
     }
 

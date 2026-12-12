@@ -4,6 +4,12 @@ Les versions de Williams pour Android, de la plus récente à la plus ancienne. 
 `v<version>` dans le dépôt et son APK signée dans les [Releases](https://github.com/nyawuwe/williams/releases).
 Le code de version Android croît d’une version à l’autre : c’est le premier argument de `mobile/construire-2.sh`.
 
+## 3.0.7 (12/12/2026, code de version 16)
+
+- La pastille de la barre de navigation glisse, dépasse un peu sa cible puis revient, se tasse puis gonfle.
+- L’icône change de couleur là où passe la pastille ; la pastille active n’est plus voilée de gris au toucher.
+- À l’ouverture d’un panneau, l’effet de verre ne se recalcule plus à chaque image.
+
 ## 3.0.6 (12/12/2026, code de version 15)
 
 - La boule de chargement est Williams lui-même, endormi et en lévitation, tiré de son propre dessin.
