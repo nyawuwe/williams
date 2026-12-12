@@ -298,10 +298,36 @@
 
     // ---------- navigation à côté de la boule : colonne (ordinateur) ou rangée (téléphone) ----------
     const rail = document.createElement('nav'); rail.id = 'rail'; rail.className = 'verre'; rail.setAttribute('aria-label', 'Parties');
-    rail.innerHTML = ORDRE.map((c) => `<button type="button" class="onglet" data-partie="${c}" aria-label="${PARTIES[c].nom}">${svg(PARTIES[c].icone, 20)}<span class="onglet-nom">${PARTIES[c].nom}</span><span class="signal" aria-hidden="true"></span></button>`).join('');
+    rail.innerHTML = '<div class="rail-indicateur" aria-hidden="true"></div>' + ORDRE.map((c) => `<button type="button" class="onglet" data-partie="${c}" aria-label="${PARTIES[c].nom}">${svg(PARTIES[c].icone, 20)}<span class="onglet-nom">${PARTIES[c].nom}</span><span class="signal" aria-hidden="true"></span></button>`).join('');
     document.body.appendChild(rail);
     rail.inert = true;
     const onglets = [...rail.querySelectorAll('.onglet')];
+    const indicateur = rail.querySelector('.rail-indicateur');
+    // indicateur liquide : suit l'onglet actif d'un point à l'autre (transform seulement, comme les pastilles de la
+    // couronne). Boîte de taille FIXE (tous les onglets d'une même forme ont la même taille) : seul le transform
+    // s'anime, jamais width ni height, pour rester sur le compositeur (60 i/s) plutôt que de redéclencher la mise en page.
+    let indicateurPose = false;
+    function placerIndicateur(instant) {
+      const actif = onglets.find((o) => o.dataset.partie === partie);
+      if (!actif || !rail.dataset.visible) { indicateur.style.opacity = '0'; indicateurPose = false; return; }
+      const rr = rail.getBoundingClientRect(), br = actif.getBoundingClientRect();
+      indicateur.style.width = px(br.width); indicateur.style.height = px(br.height);
+      const cible = `translate(${(br.left - rr.left).toFixed(1)}px, ${(br.top - rr.top).toFixed(1)}px)`;
+      indicateur.style.opacity = '1';
+      if (!indicateurPose || instant || reduit.matches) {
+        indicateur.getAnimations().forEach((a) => a.cancel());
+        indicateur.style.transform = cible; indicateurPose = true; return;
+      }
+      const depart = indicateur.style.transform || cible;
+      const horizontale = rail.dataset.forme === 'rangee';
+      const etire = horizontale ? 'scaleX(1.32) scaleY(.82)' : 'scaleY(1.32) scaleX(.82)';
+      const reprend = horizontale ? 'scaleX(.94) scaleY(1.05)' : 'scaleY(.94) scaleX(1.05)';
+      indicateur.style.transform = cible; indicateurPose = true;
+      indicateur.animate(
+        [{ transform: depart }, { transform: `${cible} ${etire}`, offset: .42 }, { transform: `${cible} ${reprend}`, offset: .78 }, { transform: cible }],
+        { duration: 380, easing: 'cubic-bezier(.3,1.2,.5,1)' }
+      );
+    }
 
     // ---------- panneau ----------
     const vue = document.createElement('section');
@@ -348,6 +374,7 @@
       rail.dataset.forme = large() ? 'colonne' : 'rangee';
       boule.dataset.forme = rail.dataset.forme;
       vue.toggleAttribute('data-atelier', enAtelier(partie));
+      placerIndicateur(true);   // géométrie seule (forme, taille d'écran) : jamais le rebond liquide
     }
     // ---------- panneau morphique : il grandit depuis le bouton touché et s'y referme (comme sur l'ordinateur) ----------
     // poserVue() pose déjà la forme de repos (cible) ; morpher() rejoue juste, par-dessus, une transition de forme
@@ -389,6 +416,7 @@
       const signal = partie === 'discussion' ? 'repos' : statutConv;
       pastilles[0].dataset.signal = signal; onglets[0].dataset.signal = signal;
       for (const o of onglets) o.setAttribute('aria-current', o.dataset.partie === partie ? 'page' : 'false');
+      placerIndicateur();
     }
 
     // ---------- couronne : les pastilles sortent de derrière le dock et s'étirent dans leur course ----------
@@ -476,6 +504,7 @@
       ouvrirCouronne(false);
       basEl.dataset.masque = 'true'; basEl.inert = true; delete basEl.dataset.retour;
       rail.inert = false; rail.dataset.visible = 'true';
+      placerIndicateur(true);   // le rail vient de devenir visible : capter sa vraie géométrie, sans rebond
       if (deja) {
         // panneau déjà ouvert : seul le contenu change, sauf en entrant dans les Réglages ou en en sortant sur grand
         // écran, où le panneau change de forme (colonne à droite, ou toute la place)

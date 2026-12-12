@@ -435,7 +435,12 @@
     }
     if (region.join(',') !== canvasCle) { canvasCle = region.join(','); poserCanvas(region, petit); dernier = null; }
     if (window.__forcer) for (const [k, v] of Object.entries(window.__forcer)) x[k] = v;   // contrôles : une image sans piquants, sans collier
-    if (P && (window.__forcer || !dernier || etat.some((v, i) => Math.abs(v - dernier[i]) > 1e-4))) {
+    // seuil relevé (était 1e-4) : au repos, la respiration et le balancement de tête changent chaque coordonnée de
+    // moins de 1e-3 par image (mesuré : ~6e-4 rad par image sur le lacet) ; à 1e-4, ce frémissement dépassait déjà le
+    // seuil à chaque image et redessinait en continu, WebGL et le flou de verre (backdrop-filter) du dock compris,
+    // ce que ce test était censé éviter. Un vrai geste ou une transition déplace de bien plus que 1e-3 : la
+    // réactivité ne change pas, seul le coût au repos baisse.
+    if (P && (window.__forcer || !dernier || etat.some((v, i) => Math.abs(v - dernier[i]) > 1e-3))) {
       dernier = window.__forcer ? null : etat;
       // géométrie pour les contrôles : écran = t + modèle × s (px du canvas), et l'état de la forme compacte
       window.__williams = { s: contenu[0], tx: contenu[1], ty: contenu[2], boule: bP, trajet: eP, pose: pose.slice(), decalYeux: decalYeux.slice() };

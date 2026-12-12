@@ -4,6 +4,12 @@ Les versions de Williams pour Android, de la plus récente à la plus ancienne. 
 `v<version>` dans le dépôt et son APK signée dans les [Releases](https://github.com/nyawuwe/williams/releases).
 Le code de version Android croît d’une version à l’autre : c’est le premier argument de `mobile/construire-2.sh`.
 
+## 3.0.6 (12/12/2026, code de version 15)
+
+- La boule de chargement est Williams lui-même, endormi et en lévitation, tiré de son propre dessin.
+- La barre de navigation glisse d’un onglet à l’autre au lieu de changer d’un coup.
+- Une cause de lenteur corrigée : le rafraîchissement au repos n’était jamais épargné.
+
 ## 3.0.5 (12/12/2026, code de version 14)
 
 - Le destinataire d’un envoi est retenu d’une session à l’autre : les messages envoyés ne disparaissent plus du fil.

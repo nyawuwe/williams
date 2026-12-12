@@ -109,7 +109,11 @@
   #rail[data-forme=rangee] .onglet { flex: 1; min-width: 0; height: 40px; padding: 0; place-content: center; }
   #rail[data-forme=rangee] .onglet-nom { display: none; }
   .onglet:hover { background: rgba(255, 255, 255, .6); color: var(--encre); }
-  .onglet[aria-current=page] { background: var(--encre); color: #fff; }
+  .onglet[aria-current=page] { color: #fff; }
+  /* fond liquide de l'onglet actif : un bloc qui glisse d'un point à l'autre (voir placerIndicateur, couronne.js),
+     en transform seulement, jamais posé par la mise en page (width et height fixes dans une forme donnée). */
+  .rail-indicateur { position: absolute; top: 0; left: 0; z-index: 0; border-radius: 18px; background: var(--encre);
+    opacity: 0; will-change: transform; pointer-events: none; }
   .onglet .signal { top: 8px; right: 18px; }
   #rail[data-forme=rangee] .onglet .signal { top: 6px; right: calc(50% - 16px); }
   #boule { position: fixed; z-index: 4; left: 0; top: 0; width: 88px; height: 88px; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; -webkit-tap-highlight-color: transparent; }

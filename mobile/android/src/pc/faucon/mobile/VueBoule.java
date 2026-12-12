@@ -3,17 +3,18 @@ package pc.faucon.mobile;
 import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.content.Context;
-import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 
 /**
  * Williams en boule, centré, en lévitation lente et endormi (yeux fermés) : affiché avant même que la WebView
- * existe, donc indépendant du moteur 3D de la page. Des formes natives (GradientDrawable) animées par
- * ObjectAnimator, pas un dessin personnalisé image par image : plus simple, et sans rien à refaire soi-même que la
- * plate-forme fait déjà. « Réduire les animations » (ValueAnimator.areAnimatorsEnabled(), à partir de l'API 26) :
- * immobile, endormi quand même.
+ * existe, donc indépendant du moteur 3D de la page. L'image (drawable/williams_boule) est une capture, prise avec
+ * le vrai moteur de rendu de la page (Personnage.js), de Williams dans sa forme compacte (yeux fermés) : le même
+ * dessin que celui qu'il prend déjà dans la page quand un panneau s'ouvre, pas une imitation. Seule la lévitation
+ * et la respiration sont animées ici, par ObjectAnimator sur une image fixe : rien à redessiner image par image.
+ * « Réduire les animations » (ValueAnimator.areAnimatorsEnabled(), à partir de l'API 26) : immobile, endormi quand même.
  */
 final class VueBoule {
     private VueBoule() {}
@@ -22,29 +23,9 @@ final class VueBoule {
         float dp = c.getResources().getDisplayMetrics().density;
         float rayon = 84 * dp;
 
-        FrameLayout boule = new FrameLayout(c);
-        GradientDrawable fond = new GradientDrawable();
-        fond.setShape(GradientDrawable.OVAL);
-        fond.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-        fond.setGradientRadius(rayon * 1.3f);
-        fond.setGradientCenter(0.35f, 0.3f);
-        fond.setColors(new int[]{0xfff0788c, 0xfffaa050});   // rose et orangé de Williams (--a1, --a2 de index.html)
-        boule.setBackground(fond);
-
-        GradientDrawable formeOeil = new GradientDrawable();
-        formeOeil.setShape(GradientDrawable.RECTANGLE);
-        formeOeil.setCornerRadius(2 * dp);
-        formeOeil.setColor(0xffffffff);   // yeux blancs, fermés
-        int lOeil = (int) (18 * dp), hOeil = (int) (3 * dp), ecart = (int) (26 * dp);
-        for (int signe : new int[]{-1, 1}) {
-            View oeil = new View(c);
-            oeil.setBackground(formeOeil.getConstantState().newDrawable().mutate());
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(lOeil, hOeil);
-            lp.gravity = Gravity.CENTER;
-            lp.leftMargin = signe * ecart;
-            lp.topMargin = (int) (-4 * dp);
-            boule.addView(oeil, lp);
-        }
+        ImageView boule = new ImageView(c);
+        boule.setImageResource(R.drawable.williams_boule);
+        boule.setScaleType(ImageView.ScaleType.FIT_CENTER);
 
         if (ValueAnimator.areAnimatorsEnabled()) {
             ObjectAnimator flotte = ObjectAnimator.ofFloat(boule, View.TRANSLATION_Y, -rayon * 0.16f, rayon * 0.16f);
