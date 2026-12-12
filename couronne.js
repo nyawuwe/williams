@@ -308,41 +308,17 @@
 
     // ---------- navigation à côté de la boule : colonne (ordinateur) ou rangée (téléphone) ----------
     const rail = document.createElement('nav'); rail.id = 'rail'; rail.className = 'verre'; rail.setAttribute('aria-label', 'Parties');
-    rail.innerHTML = '<div class="rail-indicateur" aria-hidden="true"></div>' + ORDRE.map((c) => `<button type="button" class="onglet" data-partie="${c}" aria-label="${PARTIES[c].nom}">${svg(PARTIES[c].icone, 20)}<span class="onglet-nom">${PARTIES[c].nom}</span><span class="signal" aria-hidden="true"></span></button>`).join('');
+    rail.innerHTML = ORDRE.map((c) => `<button type="button" class="onglet" data-partie="${c}" aria-label="${PARTIES[c].nom}">${svg(PARTIES[c].icone, 20)}<span class="onglet-nom">${PARTIES[c].nom}</span><span class="signal" aria-hidden="true"></span></button>`).join('');
     document.body.appendChild(rail);
     rail.inert = true;
     const onglets = [...rail.querySelectorAll('.onglet')];
-    const indicateur = rail.querySelector('.rail-indicateur');
-    // indicateur liquide : suit l'onglet actif d'un point à l'autre (transform seulement, comme les pastilles de la
-    // couronne). Boîte de taille FIXE (tous les onglets d'une même forme ont la même taille) : seul le transform
-    // s'anime, jamais width ni height, pour rester sur le compositeur (60 i/s) plutôt que de redéclencher la mise en page.
-    let indicateurPose = false;
-    function placerIndicateur(instant) {
-      const actif = onglets.find((o) => o.dataset.partie === partie);
-      if (!actif || !rail.dataset.visible) { indicateur.style.opacity = '0'; indicateurPose = false; return; }
-      const rr = rail.getBoundingClientRect(), br = actif.getBoundingClientRect();
-      indicateur.style.width = px(br.width); indicateur.style.height = px(br.height);
-      const cible = `translate(${(br.left - rr.left).toFixed(1)}px, ${(br.top - rr.top).toFixed(1)}px)`;
-      indicateur.style.opacity = '1';
-      if (!indicateurPose || instant || reduit.matches) {
-        indicateur.getAnimations().forEach((a) => a.cancel());
-        indicateur.style.transform = cible; indicateurPose = true; return;
-      }
-      // courbe et paliers (40 %, 75 %, 420 ms) repris de la pastille glissante d'un autre projet (styles-*.css,
-      // @keyframes ll-pilule-laterale et ll-glisse-rebond : scaleY .92 à 40 %, 1.05 à 75 %, cubic-bezier(.34,1.56,.64,1)) :
-      // l'amplitude y est discrète (quelques pour cent), c'est la courbe à fort rebond qui donne le liquide, pas un
-      // étirement large. Étirement dans l'axe du mouvement, légèrement accentué car notre pastille se déplace sur une
-      // plus longue course que la leur.
-      const depart = indicateur.style.transform || cible;
-      const horizontale = rail.dataset.forme === 'rangee';
-      const etire = horizontale ? 'scaleX(1.12) scaleY(.90)' : 'scaleY(1.12) scaleX(.90)';
-      const reprend = horizontale ? 'scaleX(.97) scaleY(1.03)' : 'scaleY(.97) scaleX(1.03)';
-      indicateur.style.transform = cible; indicateurPose = true;
-      indicateur.animate(
-        [{ transform: depart }, { transform: `${cible} ${etire}`, offset: .40 }, { transform: `${cible} ${reprend}`, offset: .75 }, { transform: cible }],
-        { duration: 420, easing: 'cubic-bezier(.34,1.56,.64,1)' }
-      );
-    }
+    // pastille liquide de la barre (liquide.js, comme .ll-glisse d'un autre projet) : elle suit l'onglet actif d'un point
+    // à l'autre et porte la copie blanche des onglets. Elle GLISSE seulement quand la partie change ; une simple
+    // géométrie (rotation, forme, barre qui apparaît) la pose d'un coup. poserVue() puis majDock() l'appellent tous deux
+    // pendant un changement d'onglet : le premier glisse, le second trouve la même cible et ne fait rien.
+    const glisseRail = global.Liquide.glisseur(rail, { prefixe: 'rail', boutons: () => onglets, actif: () => onglets.find((o) => o.dataset.partie === partie),
+      cle: () => partie, visible: () => !!rail.dataset.visible, forme: null });
+    const placerIndicateur = glisseRail.placer;
 
     // ---------- panneau ----------
     const vue = document.createElement('section');
@@ -389,7 +365,7 @@
       rail.dataset.forme = large() ? 'colonne' : 'rangee';
       boule.dataset.forme = rail.dataset.forme;
       vue.toggleAttribute('data-atelier', enAtelier(partie));
-      placerIndicateur(true);   // géométrie seule (forme, taille d'écran) : jamais le rebond liquide
+      placerIndicateur();   // glisse si l'onglet actif vient de changer, se pose d'un coup sinon
     }
     // ---------- panneau morphique : il grandit depuis le bouton touché et s'y referme (comme sur l'ordinateur) ----------
     // poserVue() pose déjà la forme de repos (cible) ; morpher() rejoue juste, par-dessus, une transition de forme
@@ -402,8 +378,15 @@
       if (reduit.matches) return;
       const jouer = (el, images, duree, delai, courbe) => animsV.push(el.animate(images, { duration: duree, delay: delai, easing: courbe, fill: 'backwards' }));
       if (ouvrir) {
-        jouer(vue, { left: [px(de.x), px(vers.x)], width: [px(de.w), px(vers.w)] }, 460, 0, 'cubic-bezier(.45,0,.15,1.06)');
-        jouer(vue, { top: [px(de.y), px(vers.y)], height: [px(de.h), px(vers.h)] }, 500, 70, 'cubic-bezier(.45,0,.15,1.04)');
+        // même courbe liquide que les pastilles (liquide.js) : le panneau dépasse un peu sa forme de repos puis s'y
+        // pose. Chaque bord ne dépasse que de la place qu'il a jusqu'au bord de l'écran, et de 24 px au plus : sur un
+        // panneau de 600 px, le dépassement plein de la courbe (un dixième de la course) ferait 50 px, un rebond de balle.
+        const { courbeBornee, borne } = global.Liquide, W = innerWidth, H = innerHeight;
+        const bord = (course, avant, apres) => borne(course, Math.min(26, course < 0 ? avant : apres));
+        const kx = Math.min(bord(vers.x - de.x, vers.x, W), bord(vers.x + vers.w - de.x - de.w, W, W - vers.x - vers.w));
+        const ky = Math.min(bord(vers.y - de.y, vers.y, H), bord(vers.y + vers.h - de.y - de.h, H, H - vers.y - vers.h));
+        jouer(vue, { left: [px(de.x), px(vers.x)], width: [px(de.w), px(vers.w)] }, 460, 0, courbeBornee(kx));
+        jouer(vue, { top: [px(de.y), px(vers.y)], height: [px(de.h), px(vers.h)] }, 500, 70, courbeBornee(ky));
         jouer(vue, { borderRadius: [px(de.r), px(vers.r)] }, 520, 0, 'ease-in-out');
         jouer(cadre, { opacity: [0, 1], transform: ['translateY(8px)', 'none'] }, 260, 320, 'ease-out');
       } else {
@@ -485,8 +468,10 @@
       if (Math.abs(r - derniere.r) > 0.002) rail.style.opacity = lisse(0, 0.3, r).toFixed(3);   // le verre de la navigation précède ses pastilles
       if (Math.abs(r - derniere.r) > 0.002) onglets.forEach((g, i) => {
         const k = lisse(i * 0.07, 0.58 + i * 0.07, r);
-        g.style.opacity = k.toFixed(3);
-        g.style.transform = k < 1 ? (ordi ? `translate3d(${(-14 * (1 - k)).toFixed(1)}px, 0, 0)` : `translate3d(0, ${(-10 * (1 - k)).toFixed(1)}px, 0)`) : '';
+        // sa copie blanche, dans la pastille, entre du même pas : sans cela l'icône active apparaît avant son onglet
+        const c = glisseRail.copies()[i], t = k < 1 ? (ordi ? `translate3d(${(-14 * (1 - k)).toFixed(1)}px, 0, 0)` : `translate3d(0, ${(-10 * (1 - k)).toFixed(1)}px, 0)`) : '';
+        g.style.opacity = k.toFixed(3); g.style.transform = t;
+        if (c) { c.style.opacity = g.style.opacity; c.style.transform = t; }
       });
       derniere = { dx, dy, o, r };
       if (fermeture && o <= 0.02 && basEl.dataset.retour) delete basEl.dataset.retour;
@@ -519,7 +504,7 @@
       ouvrirCouronne(false);
       basEl.dataset.masque = 'true'; basEl.inert = true; delete basEl.dataset.retour;
       rail.inert = false; rail.dataset.visible = 'true';
-      placerIndicateur(true);   // le rail vient de devenir visible : capter sa vraie géométrie, sans rebond
+      placerIndicateur();   // le rail vient de devenir visible : capter sa vraie géométrie, posée d'un coup
       if (deja) {
         // panneau déjà ouvert : seul le contenu change, sauf en entrant dans les Réglages ou en en sortant sur grand
         // écran, où le panneau change de forme (colonne à droite, ou toute la place)
@@ -629,7 +614,6 @@
     corps('agents').innerHTML = `<div class="grille grille-agents">
       <section class="bloc bloc-large"><div class="entete-bloc"><p class="resume" data-agents-resume></p>
         <label class="recherche">${svg(I.recherche)}<input type="search" data-agents-recherche placeholder="Rechercher un agent ou un sujet" aria-label="Rechercher un agent ou un sujet"></label></div>
-        <div class="filtres" role="group" aria-label="Filtrer les échanges" data-agents-filtres></div>
         <ul class="cartes" data-agents-liste></ul></section>
       <section class="bloc"><h3>Sujets récents</h3><ul class="liste" data-agents-sujets></ul></section>
       <section class="bloc"><h3>Autres espaces</h3><ul class="liste">
@@ -644,8 +628,6 @@
       const occupes = AGENTS.filter((a) => a.etat === 'occupe').length;
       const nonLus = AGENTS.reduce((n, a) => n + a.nonLus, 0);
       corps('agents').querySelector('[data-agents-resume]').textContent = `${AGENTS.length} agents, ${occupes} en cours, ${nonLus} message${nonLus > 1 ? 's' : ''} non lu${nonLus > 1 ? 's' : ''}.`;
-      corps('agents').querySelector('[data-agents-filtres]').innerHTML = '<button type="button" data-agent-filtre="tout">Tout voir</button>' +
-        AGENTS.map((a) => `<button type="button" data-agent-filtre="${echapper(a.id)}"${a.nonLus ? ` aria-label="${echapper(a.nom)}, ${a.nonLus} non lus"` : ''}>${echapper(a.nom)}${a.nonLus ? `<span class="compte">${a.nonLus}</span>` : ''}</button>`).join('');
       const visibles = AGENTS.filter((a) => !q || sansAccents(`${a.nom} ${a.sujet} ${a.activite}`).includes(q));
       corps('agents').querySelector('[data-agents-liste]').innerHTML = visibles.length ? visibles.map((a) => `<li class="carte-agent" data-agent="${echapper(a.id)}">
           <span class="puce">${svg(a.icone)}</span>
@@ -658,7 +640,7 @@
         .filter((m) => !q || sansAccents(`${m.sujet} ${m.agent}`).includes(q)).slice(0, 6);
       corps('agents').querySelector('[data-agents-sujets]').innerHTML = sujets.length ? sujets.map((m) => {
         const a = AGENTS.find((x) => x.id === m.agent);
-        return ligne(I.sujet, m.sujet, sous(`${a.nom}, ${String(m.jour).toLocaleLowerCase('fr')} à ${m.heure}`), `<button type="button" class="bouton" data-agent-filtre="${echapper(a.id)}" data-sujet="${echapper(m.sujet)}">Reprendre</button>`);
+        return ligne(I.sujet, m.sujet, sous(`${a.nom}, ${String(m.jour).toLocaleLowerCase('fr')} à ${m.heure}`), `<button type="button" class="bouton" data-agent-filtre="${echapper(a.id)}" data-message="${echapper(String(m.id))}">Reprendre</button>`);
       }).join('') : '<li class="vide">Aucun sujet ne correspond.</li>';
       if (partie === 'agents') meta.textContent = META.agents();
     }
@@ -667,8 +649,10 @@
       const b = ev.target.closest('[data-agent-filtre], [data-ouvrir]');
       if (!b) return;
       if (b.dataset.ouvrir) { afficher(b.dataset.ouvrir); return; }
-      global.Conversation?.selectionner(b.dataset.agentFiltre, b.dataset.sujet || 'tout');
+      global.Conversation?.selectionner(b.dataset.agentFiltre);
       afficher('discussion');
+      // « Reprendre » un sujet : le fil s'ouvre sur son message, mis en évidence (le fil n'est plus filtré par sujet)
+      if (b.dataset.message) setTimeout(() => global.Conversation?.allerAu?.(b.dataset.message), 60);
     });
     dessinerAgents();
     if (!REEL) setTimeout(() => { const a = AGENTS[2]; if (a.etat === 'occupe' && enCours !== a.nom) { a.etat = 'termine'; a.activite = 'À l’instant, correction vérifiée'; dessinerAgents(); } }, 9000);
@@ -706,13 +690,19 @@
         <div class="tuiles" data-tuiles></div></section>
       <section class="bloc visionneuse" aria-label="Visionneuse" data-visionneuse></section></div>`;
     const grilleMedia = corps('medias').querySelector('.grille-medias');
+    // les boutons de type restent en place, la pastille liquide glisse de l'un à l'autre : seuls l'état et le compteur changent
+    const typesMedia = corps('medias').querySelector('[data-media-types]');
+    typesMedia.innerHTML = TYPES.map((t) => `<button type="button" data-media-type="${t}" aria-pressed="false">${t}<span class="compte"></span></button>`).join('');
+    const glisseTypes = global.Liquide.glisseur(typesMedia, { cadre: () => typesMedia.closest('.bloc') || typesMedia });
     function dessinerMedias() {
       const medias = SOURCE.media();
       const q = sansAccents(rechercheMedia.trim());
-      corps('medias').querySelector('[data-media-types]').innerHTML = TYPES.map((t) => {
-        const n = medias.filter((m) => t === 'Tout' || GENRE(m) === t).length;
-        return `<button type="button" data-media-type="${t}" aria-pressed="${t === typeMedia}">${t}<span class="compte">${n}</span></button>`;
-      }).join('');
+      for (const b of typesMedia.querySelectorAll('[data-media-type]')) {
+        const t = b.dataset.mediaType;
+        b.setAttribute('aria-pressed', String(t === typeMedia));
+        b.lastElementChild.textContent = String(medias.filter((m) => t === 'Tout' || GENRE(m) === t).length);
+      }
+      glisseTypes.placer();
       const montres = medias.map((m, i) => [m, i]).filter(([m]) => (typeMedia === 'Tout' || GENRE(m) === typeMedia) && (!q || sansAccents(`${m.piece.nom} ${m.texte}`).includes(q)));
       corps('medias').querySelector('[data-tuiles]').innerHTML = montres.length ? montres.map(([m, i]) => {
         const [a, b] = TEINTES[GENRE(m)];

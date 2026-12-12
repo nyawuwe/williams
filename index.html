@@ -75,7 +75,6 @@
   .dock-texte:hover { background: rgba(255, 255, 255, .5); }
   .dock-libelle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .dock-fleche { display: grid; color: var(--encre-3); }
-  .dock-rond:active, .dock-texte:active { transform: scale(.97); }
   .dock-micro { position: relative; z-index: 1; flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; background: rgba(255, 255, 255, .7); border: 0; border-radius: 20px; box-shadow: inset 0 0 0 1px var(--filet); color: var(--encre-2); cursor: pointer; touch-action: none; transition: transform .22s var(--rebond), background .18s, color .18s; }
   .dock-micro:hover { background: #fff; color: var(--encre); }
   .dock-micro.enregistre { background: #c0392b; color: #fff; transform: scale(1.1); }
@@ -89,7 +88,6 @@
   .bille { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; color: var(--encre-2);  }
   .bille svg { position: relative; z-index: 1; }
   .pastille:hover .bille { color: var(--encre); }
-  .pastille:active .bille { transform: scale(.96); }
   .pastille:focus-visible { outline: 2px solid var(--encre); outline-offset: 3px; }
   /* le nom de la pastille survolée paraît au sommet de l'arc, toujours au même endroit */
   .nom { position: absolute; z-index: 3; left: calc(28px - var(--x)); top: calc(-174px - var(--y)); transform: translate(-50%, 4px); height: 28px; padding: 0 12px; border-radius: 14px; background: rgba(255, 255, 255, .92); box-shadow: inset 0 0 0 1px var(--filet), 0 6px 16px -8px rgba(23, 23, 26, .3); color: var(--encre); font-size: 13px; line-height: 28px; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .22s var(--sortie), transform .26s var(--rebond); }
@@ -108,12 +106,25 @@
   #rail[data-forme=colonne] .onglet { min-height: 62px; }
   #rail[data-forme=rangee] .onglet { flex: 1; min-width: 0; height: 40px; padding: 0; place-content: center; }
   #rail[data-forme=rangee] .onglet-nom { display: none; }
-  .onglet:hover { background: rgba(255, 255, 255, .6); color: var(--encre); }
-  .onglet[aria-current=page] { color: #fff; }
+  /* survol seulement sur un vrai pointeur : au doigt, :hover reste collé au dernier onglet touché et son fond blanc
+     voilait l'indicateur, la pastille active sortait grise sur téléphone */
+  @media (hover: hover) and (pointer: fine) { .onglet:not([aria-current=page]):hover { background: rgba(255, 255, 255, .6); color: var(--encre); } }
   /* fond liquide de l'onglet actif : un bloc qui glisse d'un point à l'autre (voir placerIndicateur, couronne.js),
      en transform seulement, jamais posé par la mise en page (width et height fixes dans une forme donnée). */
-  .rail-indicateur { position: absolute; top: 0; left: 0; z-index: 0; border-radius: 18px; background: var(--encre);
-    opacity: 0; will-change: transform; pointer-events: none; }
+  .rail-indicateur { position: absolute; top: 0; left: 0; z-index: 2; opacity: 0; will-change: transform; pointer-events: none; }
+  .rail-matiere { position: relative; display: block; width: 100%; height: 100%; overflow: hidden; border-radius: 18px; background: var(--encre); will-change: transform; }
+  /* l'onglet actif n'est pas repeint d'un coup : la pastille, au-dessus des onglets, porte leur copie en blanc
+     (voir placerIndicateur), si bien que l'icône change de couleur exactement là où la pastille passe */
+  .rail-copie { position: absolute; left: 0; top: 0; will-change: transform; }
+  .rail-copie .onglet { position: absolute; color: #fff; background: none; }
+  .rail-copie .signal { display: none; }
+  /* pastille liquide des groupes de choix (liquide.js) : au-dessus des boutons, elle porte leur copie blanche ; le
+     bouton actif n'a plus de fond à lui, la pastille le lui donne en glissant */
+  .liquide-groupe { position: relative; }
+  .liquide-indicateur { position: absolute; top: 0; left: 0; z-index: 2; opacity: 0; will-change: transform; pointer-events: none; }
+  .liquide-matiere { position: relative; display: block; width: 100%; height: 100%; overflow: hidden; background: var(--encre); will-change: transform; }
+  .liquide-copie { position: absolute; left: 0; top: 0; will-change: transform; }
+  .liquide-copie > * { position: absolute; margin: 0; box-sizing: border-box; background: none !important; box-shadow: none !important; color: #fff !important; }
   .onglet .signal { top: 8px; right: 18px; }
   #rail[data-forme=rangee] .onglet .signal { top: 6px; right: calc(50% - 16px); }
   #boule { position: fixed; z-index: 4; left: 0; top: 0; width: 88px; height: 88px; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; -webkit-tap-highlight-color: transparent; }
@@ -175,7 +186,6 @@
   .bouton, .commande { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--carte-2); box-shadow: inset 0 0 0 1px var(--filet-2), 0 1px 1px rgba(23, 23, 26, .04); color: var(--encre); font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: transform .22s var(--rebond); }
   .commande { min-height: 40px; }
   .bouton:hover, .commande:hover { background: #fff; }
-  .bouton:active, .commande:active { transform: scale(.97); }
   .bouton[data-arme=true], .commande[data-arme=true] { background: var(--encre); color: #fff; box-shadow: none; }
   .commande svg { color: var(--encre-2); }
   .commandes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 14px; }
@@ -201,7 +211,6 @@
   .filtres { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
   .filtres button { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border: 0; border-radius: 17px; background: var(--carte-2); box-shadow: inset 0 0 0 1px var(--filet-2); color: var(--encre-2); font-size: 13px; white-space: nowrap; cursor: pointer;  }
   .filtres button:hover { background: #fff; color: var(--encre); }
-  .filtres button[aria-pressed=true] { background: var(--encre); color: #fff; box-shadow: none; }
   .compte { opacity: .72; font-variant-numeric: tabular-nums; }
   /* Agents */
   .cartes { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
@@ -234,8 +243,6 @@
   .choix { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .choix button { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--carte-2); box-shadow: inset 0 0 0 1px var(--filet-2); color: var(--encre); font-size: 13px; font-weight: 500; text-align: left; cursor: pointer; transition: transform .22s var(--rebond); }
   .choix button:hover { background: #fff; }
-  .choix button:active { transform: scale(.97); }
-  #vue .choix button[aria-pressed=true] { background: var(--encre); color: #fff; box-shadow: none; }
   .choix button.joue { box-shadow: inset 0 0 0 2px var(--encre); }
   .teinte { flex: none; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(23, 23, 26, .12); }
 
@@ -247,9 +254,8 @@
   .conv-bloc, .conv-detail { flex: none; padding: 14px; border-radius: 16px; background: var(--carte); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .85), 0 0 0 .5px var(--filet); }
   .conv-detail[hidden] { display: none; }
   .conv-bloc h3, .conv-detail h3 { margin: 0 0 10px; font-size: 14px; line-height: 20px; font-weight: 600; }
-  .conv-bloc input[type=search], .conv-filtres select, .conv-transfert select, .conv-transfert textarea { width: 100%; box-sizing: border-box; min-height: 38px; padding: 8px 10px; border: 0; border-radius: 10px; background: var(--carte-2); box-shadow: inset 0 0 0 1px var(--filet-2); color: var(--encre); font-size: 14px; }
-  .conv-filtres { display: grid; gap: 8px; }
-  .conv-filtres label, .conv-transfert label { display: grid; gap: 4px; font-size: 13px; color: var(--encre-3); }
+  .conv-bloc input[type=search], .conv-transfert select, .conv-transfert textarea { width: 100%; box-sizing: border-box; min-height: 38px; padding: 8px 10px; border: 0; border-radius: 10px; background: var(--carte-2); box-shadow: inset 0 0 0 1px var(--filet-2); color: var(--encre); font-size: 14px; }
+  .conv-transfert label { display: grid; gap: 4px; font-size: 13px; color: var(--encre-3); }
   .conv-compte, .conv-note { margin: 6px 0 0; font-size: 13px; line-height: 18px; color: var(--encre-3); }
   .conv-compte:empty { display: none; }
   .conv-pins, .conv-pieces { display: grid; gap: 6px; }
@@ -355,7 +361,6 @@
   .conv-joindre:hover { background: rgba(23, 23, 26, .06); }
   .conv-envoyer { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; background: var(--encre); border: 0; border-radius: 12px; color: #fff !important; cursor: pointer; transition: transform .22s var(--rebond); }
   .conv-envoyer:disabled { background: rgba(23, 23, 26, .1); color: var(--encre-3) !important; cursor: default; }
-  .conv-envoyer:not(:disabled):active { transform: scale(.94); }
   /* micro de la discussion : la place et la forme du bouton d'envoi, les états du micro de l'accueil */
   .conv-micro { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; background: var(--encre); border: 0; border-radius: 12px; color: #fff !important; cursor: pointer; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: transform .22s var(--rebond), background .18s; }
   .conv-micro.enregistre { background: #c0392b; transform: scale(1.1); }
@@ -395,7 +400,6 @@
     .conv { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
     .conv-vues { display: flex; gap: 4px; padding: 8px 10px; border-bottom: 1px solid var(--filet); background: rgba(255, 255, 255, .55); }
     .conv-vues button { flex: 1 1 auto; min-height: 34px; padding: 0 8px; border: 0; border-radius: 10px; background: none; color: var(--encre-2); font-size: 13px; white-space: nowrap; cursor: pointer; }
-    .conv-vues button[aria-selected=true] { background: var(--encre); color: #fff; }
     .conv-cote { border-left: 0; padding: 12px; }
     .conv[data-vue=fil] .conv-cote { display: none; }
     .conv:not([data-vue=fil]) .conv-principal { display: none; }
@@ -426,6 +430,7 @@
 <script src="personnage.js"></script>
 <script src="film.js"></script>
 <script src="source.js"></script>
+<script src="liquide.js"></script>
 <script src="couronne.js"></script>
 <script src="conversation.js"></script>
 <script src="pilote.js"></script>

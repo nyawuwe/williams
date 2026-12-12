@@ -98,9 +98,6 @@
           '<section class="conv-bloc" data-bloc="recherche"><h3>Rechercher dans le fil</h3>' +
             '<input type="search" data-recherche placeholder="Un mot, une pièce" aria-label="Rechercher dans les messages et les pièces">' +
             '<p class="conv-compte" data-recherche-compte></p></section>' +
-          '<section class="conv-bloc" data-bloc="recherche"><h3>Filtrer</h3><div class="conv-filtres">' +
-            '<label>Échanges<select data-filtre-agent aria-label="Filtrer par agent"><option value="tout">Tout l’équipage</option></select></label>' +
-            '<label>Sujet<select data-filtre-sujet aria-label="Filtrer par sujet"><option value="tout">Tous les sujets</option></select></label></div></section>' +
           '<section class="conv-bloc" data-bloc="epingles"><h3>Épinglés</h3><div class="conv-pins"></div></section>' +
           '<section class="conv-bloc" data-bloc="epingles"><h3>Pièces jointes</h3><div class="conv-pieces"></div></section>' +
           '<section class="conv-bloc" data-bloc="outils"><h3>Outils du fil</h3><div class="conv-outils">' +
@@ -132,8 +129,6 @@
       if (texte) el.textContent = texte;
       fil.appendChild(el); defiler(); return el;
     };
-    const filtreAgent = conteneur.querySelector('[data-filtre-agent]');
-    const filtreSujet = conteneur.querySelector('[data-filtre-sujet]');
     const pins = conteneur.querySelector('.conv-pins');
     const pieces = conteneur.querySelector('.conv-pieces');
     const detail = conteneur.querySelector('.conv-detail');
@@ -154,56 +149,21 @@
       const precedent = SOURCE.preference('brouillon_' + destinataire.value);
       if (precedent) champ.value = precedent;
     }
-    let agentActif = 'tout', sujetActif = 'tout', citationActive = null, offsetAncien = 0, nonLus = 0,
+    let agentActif = 'tout', citationActive = null, offsetAncien = 0, nonLus = 0,
       enLigne = REEL ? SOURCE.etat().connecte || SOURCE.etat().rejeu : true, recherche = '';
     let jourRendu = '';
     const brouillons = new Map();
-    // messages partis d'ici (texte, vocal, pièce) et réponses écrites ici : ils restent visibles sous le filtre actif au
-    // moment de l'envoi. Un message de Kevin est classé à son auteur (« Moi »), pas à l'agent à qui il écrit : sans
-    // cela, il disparaissait du fil filtré sur cet agent dès la réponse suivante, qui réapplique les filtres.
-    // Limite connue (LISEZMOI 09) : le cœur ne donne un `groupe` fiable qu'aux destinataires techlead et agy (seuls
-    // préfixés par prefixe()) ; pour les autres (note, garde, prime, releve, une session), un message gardé seulement
-    // en mémoire redisparaissait dès le redémarrage de l'application. `garde_envois` persiste donc, par préférence,
-    // les cent derniers destinataires choisis pour un envoi, relus ici pour reconstituer `gardes` au montage.
-    const gardes = new Map();
-    const persisterGarde = (id, dest) => {
-      if (!REEL || !dest) return;
-      try {
-        const liste = JSON.parse(SOURCE.preference('garde_envois') || '[]');
-        liste.push([String(id), dest]);
-        SOURCE.preference('garde_envois', JSON.stringify(liste.slice(-200)));
-      } catch (erreur) { /* reste en mémoire pour cette seule session */ }
-    };
-    const garder = (id, dest) => {
-      if (id == null) return;
-      gardes.set(String(id), { agents: new Set([agentActif, dest].filter(Boolean)), sujet: sujetActif });
-      persisterGarde(id, dest);
-    };
-    // reporté après le montage (setTimeout 0) : un appel synchrone de plus ici retardait tout ce qui suit dans
-    // monter() (majDestinataire, les écouteurs), jusqu'à concurrencer le premier rendu de la page
-    if (REEL) {
-      setTimeout(() => {
-        try {
-          for (const [id, dest] of JSON.parse(SOURCE.preference('garde_envois') || '[]')) {
-            gardes.set(String(id), { agents: new Set([dest].filter(Boolean)), sujet: 'tout' });
-          }
-        } catch (erreur) { /* repart sans historique de destination */ }
-      }, 0);
-    }
-    const dansFiltres = (id, agent, groupe, sujet) => {
-      const g = gardes.get(String(id));
-      return (agentActif === 'tout' || agent === agentActif || (groupe && groupe === agentActif) || Boolean(g?.agents.has(agentActif)))
-        && (sujetActif === 'tout' || sujet === sujetActif || g?.sujet === sujetActif);
-    };
+    // le fil montre toujours tous les échanges : choisir un agent ne fait que lui adresser le message (plus de filtre par
+    // agent ni par sujet, retiré le 12/12 à la demande de Kevin : il masquait le fil sans qu'on l'ait demandé)
     const nomsAgents = new Map(SOURCE.agents().map((a) => [a.id, a.nom]));
-    for (const [id, nom] of nomsAgents) {
-      const option = document.createElement('option'); option.value = id; option.textContent = nom; filtreAgent.appendChild(option);
-    }
     // vues du téléphone ; sur ordinateur, la colonne montre tout et ces boutons sont masqués
     let vueAvantDetail = 'fil';
+    // pastille liquide des vues (téléphone) : elle glisse d'une vue à l'autre, comme celle de la barre de navigation
+    const glisseVues = global.Liquide.glisseur(conteneur.querySelector('.conv-vues'));
     function montrerVue(v) {
       racineConv.dataset.vue = v;
       for (const b of conteneur.querySelectorAll('[data-conv-vue]')) b.setAttribute('aria-selected', String(b.dataset.convVue === v));
+      glisseVues.placer();
       if (v === 'fil') requestAnimationFrame(defiler);
     }
     conteneur.querySelector('.conv-vues').addEventListener('click', (ev) => {
@@ -321,10 +281,9 @@
     function allerAu(id) {
       let cibleM = fil.querySelector(`[data-id="${CSS.escape(String(id))}"]`);
       if (!cibleM || cibleM.hidden) {
-        agentActif = 'tout'; sujetActif = 'tout'; filtreAgent.value = 'tout'; filtreSujet.value = 'tout';
         recherche = ''; barreRecherche.value = ''; appliquerFiltres(); cibleM = fil.querySelector(`[data-id="${CSS.escape(String(id))}"]`);
       }
-      // message plus ancien que le fil chargé : on remonte par pages jusqu'à lui (filtres déjà levés plus haut)
+      // message plus ancien que le fil chargé : on remonte par pages jusqu'à lui (recherche déjà levée plus haut)
       for (let tour = 0; !cibleM && tour < 50; tour++) {
         const { ajout, reste } = chargerPlusAnciens();
         if (ajout.length) afficherListe(ajout.reverse(), true);
@@ -340,7 +299,6 @@
     // « Messages plus anciens » : la suite se repère par l'id du plus ancien message affiché, dans le fil complet,
     // jamais par un décalage compté sur une liste filtrée (qui sautait des messages) ni fixé à l'avance (que chaque
     // message arrivé depuis décalait, d'où des doublons). Rend les messages ajoutés, du plus récent au plus ancien.
-    const passeFiltres = (m) => dansFiltres(m.id, m.agent, m.groupe, m.sujet);
     function chargerPlusAnciens(voulus = 20) {
       const affiches = new Set([...fil.querySelectorAll('.conv-message')].map((el) => el.dataset.id));
       const repere = fil.querySelector('.conv-message')?.dataset.id;
@@ -359,7 +317,7 @@
       do {
         page = SOURCE.messages({ offset, limite: 20 });
         offset += page.length; parcourus += page.length;
-        for (const m of page) if (!affiches.has(String(m.id))) { affiches.add(String(m.id)); ajout.push(m); if (passeFiltres(m)) visibles++; }
+        for (const m of page) if (!affiches.has(String(m.id))) { affiches.add(String(m.id)); ajout.push(m); visibles++; }
       } while (page.length === 20 && visibles < voulus && parcourus < 500);
       return { ajout, reste: SOURCE.messages({ offset, limite: 1 }).length > 0 };
     }
@@ -367,7 +325,7 @@
     function appliquerFiltres() {
       let n = 0;
       for (const m of fil.querySelectorAll('.conv-message')) {
-        m.hidden = !(dansFiltres(m.dataset.id, m.dataset.agent, m.dataset.groupe, m.dataset.sujet) && correspond(m));
+        m.hidden = !correspond(m);
         if (!m.hidden) n++;
       }
       // les séparateurs de jour sans message visible disparaissent avec eux
@@ -378,21 +336,13 @@
       }
       fil.querySelector('.suggestions')?.toggleAttribute('hidden', Boolean(recherche));
       vide.hidden = n > 0;
-      vide.textContent = recherche || agentActif !== 'tout' || sujetActif !== 'tout' ? 'Aucun message ne correspond à cette recherche.' : 'Aucun message pour l’instant.';
+      vide.textContent = recherche ? 'Aucun message ne correspond à cette recherche.' : 'Aucun message pour l’instant.';
       fil.hidden = n === 0;   // fil vide : le message prend sa place en haut, plutôt que tout en bas
       compteRecherche.textContent = recherche ? `${n} message${n > 1 ? 's' : ''} sur ${fil.querySelectorAll('.conv-message').length}` : '';
     }
-    function majSujets() {
-      const sujets = agentActif === 'tout' ? [...new Set(SOURCE.tousLesMessages().map((m) => m.sujet))] : SOURCE.sujets(agentActif);
-      filtreSujet.replaceChildren(new Option('Tous les sujets', 'tout'));
-      for (const sujet of sujets) filtreSujet.add(new Option(sujet, sujet));
-      if (![...filtreSujet.options].some((x) => x.value === sujetActif)) sujetActif = 'tout';
-      filtreSujet.value = sujetActif;
-    }
-    function selectionner(agent, sujet = 'tout') {
+    function selectionner(agent) {
       agentActif = agent === 'tout' || nomsAgents.has(agent) ? agent : [...nomsAgents].find(([, nom]) => nom === agent)?.[0] || 'tout';
-      sujetActif = sujet; filtreAgent.value = agentActif; majSujets();
-      SOURCE.marquerLus(agentActif); appliquerFiltres();
+      SOURCE.marquerLus(agentActif);
       global.WilliamsUI?.actualiserAgents();
       if (agentActif !== 'tout') {
         const nom = nomsAgents.get(agentActif);
@@ -498,7 +448,7 @@
       if (action === 'citer') {
         citationActive = { id: m.id, texte: m.texte.slice(0, 90) };
         citation.hidden = false; citation.querySelector('.conv-citation-texte').textContent = `En réponse à${f}: ${citationActive.texte}`;
-        if (nomsAgents.has(m.agent)) selectionner(m.agent, m.sujet);
+        if (nomsAgents.has(m.agent)) selectionner(m.agent);
         fermerMenus(); champ.focus(); return;
       }
       if (action === 'epingle') {
@@ -661,7 +611,6 @@
     afficherListe(initMessages);
     offsetAncien = initMessages.length;
     afficherEpingles(); afficherPieces();
-    majSujets();
 
     // ---------- échange ----------
     const historique = [];
@@ -716,7 +665,6 @@
         occupe = true; majEnvoi();
         try {
           const m = SOURCE.changement('message', { texte, citation: citationActive, destinataire: destinataire.value });
-          garder(m.id, destinataire.value);
           // comme dans la démo : une recherche en cours ne cache pas le message qu'on vient d'envoyer
           if (recherche) { recherche = ''; barreRecherche.value = ''; appliquerFiltres(); }
           apparaitre(messageElement(m));
@@ -732,7 +680,6 @@
       suggestions.remove();
       if (recherche) { recherche = ''; barreRecherche.value = ''; appliquerFiltres(); }
       const mVous = SOURCE.changement('message', { texte, citation: citationActive });
-      garder(mVous.id, destinataire.value);
       apparaitre(messageElement(mVous)); defiler(); historique.push({ de: 'vous', texte });
       citation.hidden = true; citationActive = null; apercu.textContent = '';
       clearTimeout(retourNeutre);
@@ -759,7 +706,6 @@
       if (r.action) options.jouerAction(r.action);
       // la réponse s'écrit mot à mot, dans sa bulle
       const mReponse = SOURCE.changement('reponse', { texte: r.texte });
-      garder(mReponse.id);
       await taper(mReponse, { reponse: 'true' });
       historique.push({ de: 'williams', texte: r.texte });
       occupe = false; majEnvoi();
@@ -788,11 +734,6 @@
       offsetAncien = fil.querySelectorAll('.conv-message').length;
       montrerVue('fil');
     });
-    filtreAgent.addEventListener('change', () => {
-      agentActif = filtreAgent.value; sujetActif = 'tout'; boutonAnciens.disabled = false;
-      majSujets(); appliquerFiltres(); SOURCE.marquerLus(agentActif); global.WilliamsUI?.actualiserAgents();
-    });
-    filtreSujet.addEventListener('change', () => { sujetActif = filtreSujet.value; boutonAnciens.disabled = false; appliquerFiltres(); });
     barreRecherche.addEventListener('input', () => { recherche = sansAccentsConv(barreRecherche.value.trim()); appliquerFiltres(); });
     fil.addEventListener('scroll', majBas, { passive: true });
     boutonBas.addEventListener('click', () => { nonLus = 0; montrerVue('fil'); defiler(); majBas(); });
@@ -899,8 +840,7 @@
     // bulle d'un message parti hors du formulaire (message vocal, depuis l'accueil ou la discussion)
     function ajouterEnvoye(m) {
       if (!m || fil.querySelector(`[data-id="${CSS.escape(String(m.id))}"]`)) return;
-      garder(m.id, destinataire.value);
-      apparaitre(messageElement(m)); appliquerFiltres(); afficherPieces(); majSujets(); defiler(); majBas();
+      apparaitre(messageElement(m)); appliquerFiltres(); afficherPieces(); defiler(); majBas();
     }
     function evenement(e) {
       if (!REEL) return;
@@ -918,7 +858,7 @@
           afficherListe([m]); apparaitre(fil.querySelector(`[data-id="${CSS.escape(String(id))}"]`));
           if (recu && ailleurs) nonLus++;
         }
-        afficherEpingles(); afficherPieces(); majSujets();
+        afficherEpingles(); afficherPieces();
         // seul un message reçu, et nouveau, se signale : pas une mise à jour, pas l'écho d'un message envoyé
         if (recu && !options.visible()) options.notifier?.(`Nouveau message de ${nomsAgents.get(m.agent) || m.agent}.`);
       } else if (e.type === 'historique') {
@@ -934,11 +874,10 @@
         // mode essai, refus, trop grosse ou sélecteur annulé (tout dans e.message, préparé côté pont).
         if (e.etat === 'envoyee' && e.m) {
           const id = e.m.id;
-          garder(id, destinataire.value);
           if (!fil.querySelector(`[data-id="${CSS.escape(String(id))}"]`)) {
             afficherListe([e.m]); apparaitre(fil.querySelector(`[data-id="${CSS.escape(String(id))}"]`));
           }
-          afficherEpingles(); afficherPieces(); majSujets();
+          afficherEpingles(); afficherPieces();
           apercu.textContent = 'Pièce envoyée.';
         } else {
           apercu.textContent = e.message || 'L’envoi de la pièce a échoué.';

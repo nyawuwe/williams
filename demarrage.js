@@ -130,6 +130,9 @@
     '<p class="note">Le mouvement suit le réglage du système : s’il est réduit, Williams passe d’un état à l’autre par fondus.</p>' +
     '<a class="lien" href="?mode=film">Rejouer la vidéo</a></section></div>';
   const val = (id) => +document.getElementById(id).value;
+  // pastille liquide du sentiment : elle glisse d'un sentiment à l'autre, comme celle de la barre de navigation
+  const choixSentiment = corpsR.querySelector('.choix');
+  const glisseSentiment = Liquide.glisseur(choixSentiment, { cadre: () => choixSentiment.closest('.bloc') || choixSentiment });
   for (const [id] of reglages) document.getElementById(id).oninput = () => { document.getElementById('v_' + id).textContent = val(id); };
   // sentiments et gestes : mêmes fonctions pour les boutons, la conversation et le pilotage
   const choisirEmotion = (cle) => {
@@ -137,6 +140,7 @@
     if (cle !== emotion) passageE = { de: { ...etatE }, palDe: palE.slice(), t0: maintenantPage() };
     emotion = cle;
     for (const x of corpsR.querySelectorAll('[data-emotion]')) x.setAttribute('aria-pressed', String(x.dataset.emotion === (BOUTON[cle] || cle)));
+    glisseSentiment.placer();
   };
   const jouerAction = (cle) => {
     const b = corpsR.querySelector(`[data-action="${cle}"]`);

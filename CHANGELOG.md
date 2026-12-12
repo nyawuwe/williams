@@ -4,6 +4,15 @@ Les versions de Williams pour Android, de la plus récente à la plus ancienne. 
 `v<version>` dans le dépôt et son APK signée dans les [Releases](https://github.com/nyawuwe/williams/releases).
 Le code de version Android croît d’une version à l’autre : c’est le premier argument de `mobile/construire-2.sh`.
 
+## 3.0.8 (12/12/2026, code de version 17)
+
+- Le fil montre toujours tous les échanges : seule la recherche masque, et « Reprendre » un sujet ouvre le fil
+  complet sur son message.
+- L’effet liquide (`liquide.js`) gagne toute l’application : vues du fil, types de média, sentiment, boutons et
+  panneaux.
+- Dix défauts corrigés, dont le micro tenu qui perdait son agrandissement et un bouton resté tassé avec deux
+  doigts.
+
 ## 3.0.7 (12/12/2026, code de version 16)
 
 - La pastille de la barre de navigation glisse, dépasse un peu sa cible puis revient, se tasse puis gonfle.
