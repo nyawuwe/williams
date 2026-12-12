@@ -161,8 +161,35 @@
     // messages partis d'ici (texte, vocal, pièce) et réponses écrites ici : ils restent visibles sous le filtre actif au
     // moment de l'envoi. Un message de Kevin est classé à son auteur (« Moi »), pas à l'agent à qui il écrit : sans
     // cela, il disparaissait du fil filtré sur cet agent dès la réponse suivante, qui réapplique les filtres.
+    // Limite connue (LISEZMOI 09) : le cœur ne donne un `groupe` fiable qu'aux destinataires techlead et agy (seuls
+    // préfixés par prefixe()) ; pour les autres (note, garde, prime, releve, une session), un message gardé seulement
+    // en mémoire redisparaissait dès le redémarrage de l'application. `garde_envois` persiste donc, par préférence,
+    // les cent derniers destinataires choisis pour un envoi, relus ici pour reconstituer `gardes` au montage.
     const gardes = new Map();
-    const garder = (id, dest) => { if (id != null) gardes.set(String(id), { agents: new Set([agentActif, dest].filter(Boolean)), sujet: sujetActif }); };
+    const persisterGarde = (id, dest) => {
+      if (!REEL || !dest) return;
+      try {
+        const liste = JSON.parse(SOURCE.preference('garde_envois') || '[]');
+        liste.push([String(id), dest]);
+        SOURCE.preference('garde_envois', JSON.stringify(liste.slice(-200)));
+      } catch (erreur) { /* reste en mémoire pour cette seule session */ }
+    };
+    const garder = (id, dest) => {
+      if (id == null) return;
+      gardes.set(String(id), { agents: new Set([agentActif, dest].filter(Boolean)), sujet: sujetActif });
+      persisterGarde(id, dest);
+    };
+    // reporté après le montage (setTimeout 0) : un appel synchrone de plus ici retardait tout ce qui suit dans
+    // monter() (majDestinataire, les écouteurs), jusqu'à concurrencer le premier rendu de la page
+    if (REEL) {
+      setTimeout(() => {
+        try {
+          for (const [id, dest] of JSON.parse(SOURCE.preference('garde_envois') || '[]')) {
+            gardes.set(String(id), { agents: new Set([dest].filter(Boolean)), sujet: 'tout' });
+          }
+        } catch (erreur) { /* repart sans historique de destination */ }
+      }, 0);
+    }
     const dansFiltres = (id, agent, groupe, sujet) => {
       const g = gardes.get(String(id));
       return (agentActif === 'tout' || agent === agentActif || (groupe && groupe === agentActif) || Boolean(g?.agents.has(agentActif)))
@@ -651,7 +678,9 @@
       }
     };
     // comme la 2.4.1 (EditText.setMaxLines(6)) : le champ grandit avec le texte jusqu'à 6 lignes, puis défile
-    const ajusterHauteur = () => { champ.style.height = 'auto'; champ.style.height = Math.min(champ.scrollHeight, 136) + 'px'; };
+    // panneau encore caché au montage : scrollHeight vaut 0 et le champ s'écrasait à 16 px, texte coupé en bas ;
+    // on rend alors la main au CSS (36 px), et on ne descend jamais sous une ligne
+    const ajusterHauteur = () => { champ.style.height = 'auto'; const h = champ.scrollHeight; champ.style.height = h ? Math.min(Math.max(h, 36), 136) + 'px' : ''; };
     champ.addEventListener('input', () => { majEnvoi(); ajusterHauteur(); });
     // Entrée envoie, Maj+Entrée insère un saut de ligne (le champ est désormais multiligne)
     champ.addEventListener('keydown', (ev) => {
@@ -881,7 +910,9 @@
         if (!m) return;
         const ancien = fil.querySelector(`[data-id="${CSS.escape(String(id))}"]`);
         const nouveau = !ancien && e.type === 'message', recu = nouveau && m.auteur !== 'vous';
-        if (ancien) ancien.replaceWith(messageElement(m, true));
+        // remplacer ne reprend pas l'état caché de l'ancien nœud (mise à jour du cœur après un envoi, par exemple
+        // un accusé) : sans réappliquer les filtres, le message remplacé redevenait visible quel que soit le filtre
+        if (ancien) { ancien.replaceWith(messageElement(m, true)); appliquerFiltres(); }
         else if (nouveau) {
           const ailleurs = !collerEnBas;
           afficherListe([m]); apparaitre(fil.querySelector(`[data-id="${CSS.escape(String(id))}"]`));

@@ -13,8 +13,10 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
+import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.inputmethod.EditorInfo;
@@ -30,7 +32,9 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.window.OnBackInvokedDispatcher;
 
@@ -58,11 +62,18 @@ public final class Principal extends Activity implements Lien.Ecouteur {
             + "font-src data:; media-src data:; connect-src 'none'; form-action 'none'; frame-src 'none'; "
             + "frame-ancestors 'none'; object-src 'none'; base-uri 'none'; worker-src 'none'";
 
+    /** Délai de garde de la page de chargement : au-delà, un blocage se signale au lieu de rester silencieux. */
+    private static final long GARDE_CHARGEMENT_MS = 12_000;
+
     private Lien lien;
     private PontWilliams pont;
     private FrameLayout conteneur;
     private WebView web;
+    private View chargement;
     private TextView attente;
+    private Button reessayer;
+    private final android.os.Handler gardeHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable garde = this::declencherGarde;
     private boolean pageDemandee;
     private String exportJson;
 
@@ -73,14 +84,11 @@ public final class Principal extends Activity implements Lien.Ecouteur {
         pont = new PontWilliams(this, lien);
         conteneur = new FrameLayout(this);
         conteneur.setBackgroundColor(Color.WHITE);
-        attente = new TextView(this);
-        attente.setText("Ouverture de Williams…");
-        attente.setTextColor(0xff3b3b42);
-        attente.setTextSize(15);
-        attente.setGravity(android.view.Gravity.CENTER);
-        conteneur.addView(attente, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+        chargement = construireChargement();
+        conteneur.addView(chargement, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(conteneur);
+        demarrerGarde();
         if (Build.VERSION.SDK_INT >= 35) {
             // Comme la 2.4.1 : Android 15 et plus dessinent bord à bord ; barres du système, découpe de l'écran et
             // clavier (adjustResize ne redimensionne plus) deviennent des marges, et Williams garde son cadre.
@@ -97,6 +105,73 @@ public final class Principal extends Activity implements Lien.Ecouteur {
         lien.ecouter(this);
         lien.demarrer();
         LiaisonDirecte.de(this).charger(pont::rafraichirPoste);
+    }
+
+    /** Williams en boule, flottant, endormi ; légende ; bouton Réessayer, caché tant que tout va bien. */
+    private View construireChargement() {
+        float dp = getResources().getDisplayMetrics().density;
+        LinearLayout colonne = new LinearLayout(this);
+        colonne.setOrientation(LinearLayout.VERTICAL);
+        colonne.setGravity(Gravity.CENTER);
+        View boule = VueBoule.construire(this);
+        int taille = (int) (168 * dp);
+        colonne.setClipChildren(false);
+        colonne.addView(boule, new LinearLayout.LayoutParams(taille + (int) (12 * dp), taille + (int) (40 * dp)));   // marge pour la lévitation
+        attente = new TextView(this);
+        attente.setText("Ouverture de Williams…");
+        attente.setTextColor(0xff3b3b42);
+        attente.setTextSize(15);
+        attente.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams lpTexte = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lpTexte.topMargin = (int) (20 * dp);
+        lpTexte.leftMargin = lpTexte.rightMargin = (int) (32 * dp);
+        colonne.addView(attente, lpTexte);
+        reessayer = new Button(this);
+        reessayer.setText("Réessayer");
+        reessayer.setVisibility(View.GONE);
+        reessayer.setOnClickListener(v -> relancer());
+        LinearLayout.LayoutParams lpBouton = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lpBouton.topMargin = (int) (12 * dp);
+        colonne.addView(reessayer, lpBouton);
+        FrameLayout page = new FrameLayout(this);
+        page.setBackgroundColor(Color.WHITE);
+        page.addView(colonne, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        return page;
+    }
+
+    private void demarrerGarde() {
+        gardeHandler.removeCallbacks(garde);
+        gardeHandler.postDelayed(garde, GARDE_CHARGEMENT_MS);
+    }
+
+    /** La page de chargement est restée affichée au-delà du délai de garde : le dire, proposer de réessayer. */
+    private void declencherGarde() {
+        if (chargement.getParent() == null) return;
+        attente.setText("Le chargement prend plus de temps que prévu.");
+        reessayer.setVisibility(View.VISIBLE);
+    }
+
+    /** Bouton Réessayer : relance la construction de la page si la session est prête, sinon relance la session. */
+    private void relancer() {
+        reessayer.setVisibility(View.GONE);
+        attente.setText("Ouverture de Williams…");
+        demarrerGarde();
+        if (web != null) {
+            conteneur.removeView(web);
+            web.destroy();
+            web = null;
+        }
+        pageDemandee = false;
+        if (lien.pret()) {
+            pageDemandee = true;
+            construireWeb();
+            demanderPermissions();
+        } else {
+            lien.demarrer();
+        }
     }
 
     private void construireWeb() {
@@ -173,9 +248,9 @@ public final class Principal extends Activity implements Lien.Ecouteur {
         });
         conteneur.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
-        // la WebView, ajoutée après, se dessinerait sinon PAR-DESSUS la vue d'attente (ordre d'empilement du
-        // FrameLayout) : la ramener devant garde le texte visible tant que pageDessinee() ne l'a pas masquée.
-        attente.bringToFront();
+        // la WebView, ajoutée après, se dessinerait sinon PAR-DESSUS la page de chargement (ordre d'empilement du
+        // FrameLayout) : la ramener devant la garde visible tant que pageDessinee() ne l'a pas masquée.
+        chargement.bringToFront();
         web.loadUrl(ORIGINE + PREFIXE + "index.html");
     }
 
@@ -247,7 +322,9 @@ public final class Principal extends Activity implements Lien.Ecouteur {
                     demanderPermissions();
                 }
             } else {
+                gardeHandler.removeCallbacks(garde);
                 attente.setText("La session n'a pas pu s'ouvrir : " + lien.erreur());
+                reessayer.setVisibility(View.VISIBLE);
             }
             return;
         }
@@ -288,13 +365,20 @@ public final class Principal extends Activity implements Lien.Ecouteur {
         super.onStop();
     }
 
-    /** La page a dessiné sa première image (pretVisuel) : la vue native d'attente peut disparaître. */
+    /**
+     * La page a dessiné sa première image (pretVisuel) : la page de chargement native peut disparaître.
+     * Retirée, pas seulement cachée (GONE) : la boule flotte par un ObjectAnimator sans fin, qui ne s'arrête qu'à
+     * onDetachedFromWindow. Une vue cachée reste attachée, donc l'animation continuait pour toujours, empêchant
+     * uiautomator (nos essais) d'atteindre l'état « idle » qu'il attend avant de lire l'écran.
+     */
     void pageDessinee() {
-        attente.setVisibility(android.view.View.GONE);
+        gardeHandler.removeCallbacks(garde);
+        conteneur.removeView(chargement);
     }
 
     @Override
     protected void onDestroy() {
+        gardeHandler.removeCallbacks(garde);
         lien.taire(this);
         pont.fermer();
         if (web != null) {

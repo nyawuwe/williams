@@ -493,7 +493,7 @@ public final class PontWilliams {
 
     private JSONObject preference(JSONObject p) throws JSONException {
         String nom = p.optString("nom");
-        if (!nom.equals("destinataire") && !nom.equals("numero_appairage") && !nom.startsWith("brouillon_")) throw new IllegalStateException("Préférence inconnue.");
+        if (!nom.equals("destinataire") && !nom.equals("numero_appairage") && !nom.equals("garde_envois") && !nom.startsWith("brouillon_")) throw new IllegalStateException("Préférence inconnue.");
         if (p.has("valeur")) {
             String valeur = p.optString("valeur");
             if (valeur.length() > 20000) throw new IllegalStateException("Brouillon trop long.");

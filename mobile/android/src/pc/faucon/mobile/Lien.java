@@ -214,8 +214,16 @@ final class Lien {
 
     // ---------------------------------------------------------------- écouteurs et actions
 
+    /**
+     * demarrer() ne diffuse « pret » qu'une fois par processus (clePerdue ignoré ici) : une activité recréée alors
+     * que le service de premier plan a gardé le processus vivant (notification touchée après que le système a
+     * détruit l'activité mais pas le processus) s'abonne APRÈS ce tir unique et ne l'apprend jamais, ce qui laisse
+     * sa vue d'attente affichée pour toujours. Un abonné qui arrive une fois la session déjà prête reçoit donc
+     * aussitôt le même événement, comme s'il venait de se produire.
+     */
     void ecouter(Ecouteur e) {
         if (!ecouteurs.contains(e)) ecouteurs.add(e);
+        if (pret) principal.post(() -> e.evenement(evenement("pret")));
     }
 
     void taire(Ecouteur e) {
