@@ -2320,7 +2320,8 @@ final class Conversation {
     }
 
     private void transferer(Agents.Msg m, String prefixe) {
-        lien.action(() -> Coeur.transferer(m.id, prefixe), r -> {
+        // 3.0.9 : la consigne et la ligne d'émotion ne partent pas avec le transfert
+        lien.action(() -> Coeur.transferer(m.id, prefixe, Emotion.retirer(m.j.optString("texte", ""))), r -> {
             JSONObject n = r.optJSONObject("m");
             if (n == null) {
                 Vues.dire(a, "Le transfert n'est pas parti : " + Lien.quelleErreur(r) + ".");

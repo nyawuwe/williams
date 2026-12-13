@@ -4,6 +4,21 @@ Les versions de Williams pour Android, de la plus récente à la plus ancienne. 
 `v<version>` dans le dépôt et son APK signée dans les [Releases](https://github.com/nyawuwe/williams/releases).
 Le code de version Android croît d’une version à l’autre : c’est le premier argument de `mobile/construire-2.sh`.
 
+## 3.0.9 (13/12/2026, code de version 18)
+
+- Au téléphone, la discussion va d’un bord à l’autre de l’écran : bulles et champ de saisie à 6 px du bord. Le
+  bureau ne change pas.
+- Émotion : chaque message écrit à techlead ou à agy se termine par une courte consigne qui demande une dernière
+  ligne « émotion : X, geste : Y ». Williams joue l’émotion à l’arrivée de la réponse et retire consigne et ligne de
+  ce qu’il affiche, transferts compris ; WhatsApp, lui, les montre.
+- Un interrupteur « Émotion », en tête des Réglages, coupe le tout ; il est actif par défaut et garde le choix.
+- Au téléphone, le panneau attend la fin de la glissade de la pastille pour changer de forme : la barre reste
+  fluide.
+- Une relecture a fait corriger quatre défauts de l’émotion : réponse du poste terminée par un retour à la ligne ou
+  qui cite, transfert d’un texte terminé par un retour à la ligne (le cœur refuse aussi de transférer un texte qui
+  n’est pas le début de l’original), « Émotion : OK » qui n’est pas un sentiment de Williams et reste affiché,
+  citation coupée à 300 caractères.
+
 ## 3.0.8 (12/12/2026, code de version 17)
 
 - Le fil montre toujours tous les échanges : seule la recherche masque, et « Reprendre » un sujet ouvre le fil

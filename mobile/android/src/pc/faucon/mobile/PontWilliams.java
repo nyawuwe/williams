@@ -190,12 +190,13 @@ public final class PontWilliams {
         out.put("jour", Vues.jourSansHeure(m.ts)).put("heure", Vues.heure(m.ts));
         out.put("sujet", m.sujet == null || m.sujet.isEmpty() ? "Échange général" : m.sujet);
         out.put("type", m.type).put("accuse", "accuse".equals(m.genre));
+        out.put("emotion", m.emotion == null ? JSONObject.NULL : m.emotion).put("geste", m.geste == null ? JSONObject.NULL : m.geste);
         JSONArray reactions = new JSONArray();
         if (!j.optString("reaction").isEmpty()) reactions.put(j.optString("reaction"));
         out.put("reactions", reactions);
         JSONObject cite = j.optJSONObject("cite");
         if (cite != null) {
-            String texte = m.cible != null ? Agents.resume(m.cible) : cite.optString("texte", "Message cité");
+            String texte = m.cible != null ? Agents.resume(m.cible) : Emotion.citation(cite.optString("texte", "Message cité"));
             out.put("citation", new JSONObject().put("id", cite.optString("id")).put("texte", texte));
         } else out.put("citation", JSONObject.NULL);
         out.put("epingle", prefs.getBoolean("epingle_" + m.id, false));
@@ -241,6 +242,11 @@ public final class PontWilliams {
         return "";
     }
 
+    /** Interrupteur « Émotion » des Réglages (préférence « emotion », écrite par la page) : actif sauf « non ». */
+    private boolean emotionActive() {
+        return !"non".equals(prefs.getString("emotion", ""));
+    }
+
     private JSONObject envoyer(JSONObject p) throws JSONException {
         verifierEnvoi();
         String texte = p.optString("texte").trim();
@@ -251,7 +257,7 @@ public final class PontWilliams {
         }
         JSONObject citation = p.optJSONObject("citation");
         String cite = citation != null ? citation.optString("id") : "";
-        String r = Coeur.envoyer(prefixe(destinataire) + texte, cite);
+        String r = Coeur.envoyer(Emotion.composer(prefixe(destinataire), texte, emotionActive()), cite);
         return messageEnvoye(r);
     }
 
@@ -452,7 +458,7 @@ public final class PontWilliams {
         String cite = citation != null ? citation.optString("id") : "";
         String texte = p.optString("texte").trim();
         try {
-            return messageEnvoye(Coeur.envoyerFichier(copie.getPath(), mime, prefixe(destinataire) + texte, cite));
+            return messageEnvoye(Coeur.envoyerFichier(copie.getPath(), mime, Emotion.composer(prefixe(destinataire), texte, emotionActive()), cite));
         } finally {
             //noinspection ResultOfMethodCallIgnored
             copie.delete();
@@ -474,7 +480,11 @@ public final class PontWilliams {
         if (commentaire.length() > 1000) throw new IllegalStateException("Le commentaire est trop long.");
         String prefixe = "note".equals(dest) ? commentaire : prefixe(dest) + commentaire;
         if (!prefixe.isEmpty() && !prefixe.endsWith(" ")) prefixe += " : ";
-        return messageEnvoye(Coeur.transferer(p.optString("id"), prefixe));
+        JSONObject brut = bruts.get(p.optString("id"));
+        if (brut == null) throw new IllegalStateException("Message introuvable.");
+        // 3.0.9 : la consigne et la ligne d'émotion ne partent pas avec le transfert, même suivies d'un saut de ligne
+        // (Emotion.retirer ignore les blancs de fin) ; le cœur vérifie que ce texte est un début du texte d'origine
+        return messageEnvoye(Coeur.transferer(p.optString("id"), prefixe, Emotion.retirer(brut.optString("texte", ""))));
     }
 
     private JSONObject epingle(JSONObject p) throws JSONException {
@@ -493,7 +503,7 @@ public final class PontWilliams {
 
     private JSONObject preference(JSONObject p) throws JSONException {
         String nom = p.optString("nom");
-        if (!nom.equals("destinataire") && !nom.equals("numero_appairage") && !nom.equals("garde_envois") && !nom.startsWith("brouillon_")) throw new IllegalStateException("Préférence inconnue.");
+        if (!nom.equals("destinataire") && !nom.equals("numero_appairage") && !nom.equals("garde_envois") && !nom.equals("emotion") && !nom.startsWith("brouillon_")) throw new IllegalStateException("Préférence inconnue.");
         if (p.has("valeur")) {
             String valeur = p.optString("valeur");
             if (valeur.length() > 20000) throw new IllegalStateException("Brouillon trop long.");
@@ -593,6 +603,15 @@ public final class PontWilliams {
         if ("message".equals(type) || "maj".equals(type)) {
             JSONObject j = e.optJSONObject("m");
             if (j != null && !j.optString("id").isEmpty()) execution.execute(() -> bruts.put(j.optString("id"), j));
+            // 3.0.9 : une réponse réduite à sa ligne d'émotion est masquée du fil (Agents.Classeur) ; son émotion part
+            // avec l'évènement, pour que la page la joue quand même
+            if (j != null && "message".equals(type)) {
+                Agents.Msg m = Agents.seul(j);
+                if (m.technique && m.emotion != null) {
+                    try { e.put("emotion", m.emotion).put("geste", m.geste == null ? JSONObject.NULL : m.geste); }
+                    catch (JSONException ignored) { }
+                }
+            }
             if (j != null && Agents.donneesPc(j) && !direct.appaire()) rafraichirPoste();
             if (j != null && attenteLien > 0) {
                 String[] l = Direct.lireLien(j.optString("texte"));

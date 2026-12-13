@@ -230,3 +230,34 @@ func TestIdentifiants(t *testing.T) {
 		t.Fatalf("identifiant %q", id)
 	}
 }
+
+// La garde de Transferer (3.0.9) : l'application passe le texte sans consigne ni ligne d'émotion, et le cœur n'accepte
+// qu'un début du texte d'origine. Exécutée hors ligne : la garde précède la connexion, un appel accepté s'arrête donc
+// sur « pas relié », jamais sur la garde.
+func TestTransfererGarde(t *testing.T) {
+	if e := Demarrer(t.TempDir(), cleEssai); e != "" {
+		t.Fatalf("démarrage : %s", e)
+	}
+	defer Arreter()
+	vider()
+	orig := "techlead Relis la note\n(Williams : termine ta réponse par une ligne « émotion : X, geste : Y ».)"
+	lie := types.NewADJID(proprioEssai, 0, 3)
+	m.cli.Store.ID = &lie
+	m.surMessage(message(m.soi(), "KEVIN0002", orig), true)
+	m.cli.Store.ID = nil
+	vider()
+	refuse := "texte à transférer différent du message"
+	for _, texte := range []string{"Un texte étranger", "techlead Relis la note ajoutée", orig + "\nÉmotion : ravi"} {
+		if r := Transferer("KEVIN0002", "", texte); !strings.Contains(r, refuse) {
+			t.Errorf("texte %q accepté : %s", texte, r)
+		}
+	}
+	for _, texte := range []string{"techlead Relis la note", orig} {
+		if r := Transferer("KEVIN0002", "agy ", texte); strings.Contains(r, refuse) || !strings.Contains(r, "relié à WhatsApp") {
+			t.Errorf("début %q : %s", texte, r)
+		}
+	}
+	if r := Transferer("INCONNU002", "", "x"); !strings.Contains(r, "introuvable") {
+		t.Errorf("message inconnu : %s", r)
+	}
+}

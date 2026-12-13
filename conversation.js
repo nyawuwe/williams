@@ -842,12 +842,32 @@
       if (!m || fil.querySelector(`[data-id="${CSS.escape(String(m.id))}"]`)) return;
       apparaitre(messageElement(m)); appliquerFiltres(); afficherPieces(); defiler(); majBas();
     }
+    // émotion d'une réponse (3.0.9) : Java a lu et retiré la ligne « émotion : X, geste : Y » (m.emotion, m.geste).
+    // Appelée pour un message reçu et NOUVEAU dans le fil (ni le fil chargé à l'ouverture, ni l'historique rechargé, ni
+    // une mise à jour n'y passent), elle ne joue que le message le plus récent de la conversation, arrivé depuis moins
+    // de dix minutes : une rafale ou des messages rattrapés après une coupure ne rejouent rien. L'interrupteur
+    // « Émotion » des Réglages coupe tout. Une réponse réduite à sa ligne d'émotion n'est pas dans le fil (masquée par
+    // le pont) : son émotion arrive avec l'évènement (e.emotion) et passe ici comme les autres, une fois par message.
+    const emotionsJouees = new Set();
+    function appliquerEmotion(m) {
+      if (!m.emotion || emotionsJouees.has(m.id) || !options.emotionActive?.() || Date.now() - m.ts > 600000) return;
+      if (SOURCE.tousLesMessages().some((x) => x.id !== m.id && (x.ts || 0) > m.ts)) return;
+      emotionsJouees.add(m.id);
+      if (!options.jouerReponse?.(m.emotion, m.geste)) return;
+      // comme une réponse de la démo : l'expression tient quelques secondes, puis le visage revient au calme
+      clearTimeout(retourNeutre);
+      const e = options.emotion();
+      retourNeutre = setTimeout(() => { if (options.emotion() === e) options.choisirEmotion('calme'); }, 4500);
+    }
     function evenement(e) {
       if (!REEL) return;
       if (e.type === 'message' || e.type === 'maj') {
         const id = e.m?.id;
         const m = SOURCE.tousLesMessages().find((x) => x.id === id);
-        if (!m) return;
+        if (!m) {
+          if (e.type === 'message' && e.emotion && e.m?.ts) appliquerEmotion({ id, ts: e.m.ts, emotion: e.emotion, geste: e.geste });
+          return;
+        }
         const ancien = fil.querySelector(`[data-id="${CSS.escape(String(id))}"]`);
         const nouveau = !ancien && e.type === 'message', recu = nouveau && m.auteur !== 'vous';
         // remplacer ne reprend pas l'état caché de l'ancien nœud (mise à jour du cœur après un envoi, par exemple
@@ -857,6 +877,7 @@
           const ailleurs = !collerEnBas;
           afficherListe([m]); apparaitre(fil.querySelector(`[data-id="${CSS.escape(String(id))}"]`));
           if (recu && ailleurs) nonLus++;
+          if (recu) appliquerEmotion(m);
         }
         afficherEpingles(); afficherPieces();
         // seul un message reçu, et nouveau, se signale : pas une mise à jour, pas l'écho d'un message envoyé

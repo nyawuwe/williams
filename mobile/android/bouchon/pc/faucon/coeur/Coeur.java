@@ -15,7 +15,7 @@ public abstract class Coeur {
     public static String envoyer(String texte, String citeId) { return "{\"erreur\":\"bouchon\"}"; }
     public static String envoyerFichier(String chemin, String mime, String legende, String citeId) { return "{\"erreur\":\"bouchon\"}"; }
     public static String reagir(String id, String emoji) { return "{\"erreur\":\"bouchon\"}"; }
-    public static String transferer(String id, String prefixe) { return "{\"erreur\":\"bouchon\"}"; }
+    public static String transferer(String id, String prefixe, String texte) { return "{\"erreur\":\"bouchon\"}"; }
     public static String media(String id) { return "{\"erreur\":\"bouchon\"}"; }
     public static String historique(long nombre) { return "{\"erreur\":\"bouchon\"}"; }
     public static String rejouer(String chemin) { return "{\"erreur\":\"bouchon\"}"; }

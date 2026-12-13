@@ -19,7 +19,7 @@ code ; après, celui que WhatsApp donne à l'appareil lié. gomobile le publie e
 | `envoyer(texte, citeId)` | `{"m":{message}}` ou `{"erreur":"…"}`. `citeId` vide : sans citation ; sinon vraie citation WhatsApp (`ContextInfo`). |
 | `envoyerFichier(chemin, mime, legende, citeId)` | idem. `image/*` part en photo, `video/*` en vidéo, le reste en document. Le fichier est lu puis laissé en place. |
 | `reagir(id, emoji)` | `{"m":{message mis à jour}}` ou erreur ; `emoji` vide retire la réaction |
-| `transferer(id, prefixe)` | `{"m":{nouveau message}}` ou erreur : renvoie le texte ou le média, marqué transféré, précédé de `prefixe` (`"techlead "`, `"agy "` ou `""`) |
+| `transferer(id, prefixe, texte)` | `{"m":{nouveau message}}` ou erreur : renvoie le texte ou le média, marqué transféré, précédé de `prefixe` (`"techlead "`, `"agy "` ou `""`). `texte` remplace le texte ou la légende d'origine, dont il doit être un début (erreur sinon) : l'application y a retiré la consigne et la ligne d'émotion (3.0.9) |
 | `media(id)` | `{"chemin":"…","mime":"…","nom":"…"}` ou erreur : télécharge une fois, garde dans `dossier/media/` |
 | `historique(nombre)` | `{"ok":true}` ou erreur : demande au téléphone les messages plus anciens de CETTE conversation ; ils arrivent par l'événement `historique` |
 | `rejouer(chemin)` | essais seulement : charge un tableau JSON de messages (format ci-dessous, champ `fichier` facultatif = pièce locale) ; `{"ok":true,"nombre":N}` |

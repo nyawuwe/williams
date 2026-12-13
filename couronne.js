@@ -356,12 +356,16 @@
         return { x: W - MARGE - w, y: BANDE, w, h: H - BANDE - MARGE, r: 28 };
       }
       if (large()) return { x: COLONNE, y: BANDE, w: W - COLONNE - MARGE, h: H - BANDE - MARGE, r: 28 };
+      // Discussion au téléphone : le fil va d'un bord à l'autre (demande de Kevin, 13/12), le panneau devient une feuille
+      // posée sous la rangée, sans marge sur les côtés ni en bas, arrondie en haut seulement (rb : rayon du bas)
+      if (partie === 'discussion') return { x: 0, y: RANGEE_TEL, w: W, h: H - RANGEE_TEL, r: 24, rb: 0 };
       return { x: MARGE_TEL, y: RANGEE_TEL, w: W - 2 * MARGE_TEL, h: H - RANGEE_TEL - MARGE_TEL, r: 24 };
     }
+    const rayon = (c) => c.rb == null ? px(c.r) : `${px(c.r)} ${px(c.r)} ${px(c.rb)} ${px(c.rb)}`;
     let cible = rectCible();
     function poserVue() {
       cible = rectCible();
-      Object.assign(vue.style, { left: px(cible.x), top: px(cible.y), width: px(cible.w), height: px(cible.h), borderRadius: px(cible.r) });
+      Object.assign(vue.style, { left: px(cible.x), top: px(cible.y), width: px(cible.w), height: px(cible.h), borderRadius: rayon(cible) });
       rail.dataset.forme = large() ? 'colonne' : 'rangee';
       boule.dataset.forme = rail.dataset.forme;
       vue.toggleAttribute('data-atelier', enAtelier(partie));
@@ -373,10 +377,11 @@
     // ces deux propriétés restent au seul calcul de pousser(), piloté image par image par le rendu de Williams.
     const rectDe = (el) => { const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height, r: Math.min(b.width, b.height) / 2 }; };
     let animsV = [];
-    function morpher(de, vers, ouvrir) {
+    function morpher(de, vers, ouvrir, attente = 0) {
       animsV.forEach((a) => a.cancel()); animsV = [];
       if (reduit.matches) return;
-      const jouer = (el, images, duree, delai, courbe) => animsV.push(el.animate(images, { duration: duree, delay: delai, easing: courbe, fill: 'backwards' }));
+      // attente : la forme du panneau attend ce délai (son contenu, non) ; fill backwards la tient à l'ancienne d'ici là
+      const jouer = (el, images, duree, delai, courbe) => animsV.push(el.animate(images, { duration: duree, delay: delai + (el === vue ? attente : 0), easing: courbe, fill: 'backwards' }));
       if (ouvrir) {
         // même courbe liquide que les pastilles (liquide.js) : le panneau dépasse un peu sa forme de repos puis s'y
         // pose. Chaque bord ne dépasse que de la place qu'il a jusqu'au bord de l'écran, et de 24 px au plus : sur un
@@ -387,13 +392,13 @@
         const ky = Math.min(bord(vers.y - de.y, vers.y, H), bord(vers.y + vers.h - de.y - de.h, H, H - vers.y - vers.h));
         jouer(vue, { left: [px(de.x), px(vers.x)], width: [px(de.w), px(vers.w)] }, 460, 0, courbeBornee(kx));
         jouer(vue, { top: [px(de.y), px(vers.y)], height: [px(de.h), px(vers.h)] }, 500, 70, courbeBornee(ky));
-        jouer(vue, { borderRadius: [px(de.r), px(vers.r)] }, 520, 0, 'ease-in-out');
-        jouer(cadre, { opacity: [0, 1], transform: ['translateY(8px)', 'none'] }, 260, 320, 'ease-out');
+        jouer(vue, { borderRadius: [rayon(de), rayon(vers)] }, 520, 0, 'ease-in-out');
+        if (!attente) jouer(cadre, { opacity: [0, 1], transform: ['translateY(8px)', 'none'] }, 260, 320, 'ease-out');
       } else {
         jouer(cadre, { opacity: [getComputedStyle(cadre).opacity, 0] }, 160, 0, 'ease-in');
         jouer(vue, { top: [px(de.y), px(vers.y)], height: [px(de.h), px(vers.h)] }, 440, 0, 'cubic-bezier(.5,0,.2,1)');
         jouer(vue, { left: [px(de.x), px(vers.x)], width: [px(de.w), px(vers.w)] }, 480, 70, 'cubic-bezier(.45,0,.15,1.08)');
-        jouer(vue, { borderRadius: [px(de.r), px(vers.r)] }, 480, 0, 'ease-in-out');
+        jouer(vue, { borderRadius: [rayon(de), rayon(vers)] }, 480, 0, 'ease-in-out');
       }
     }
     poserVue();
@@ -507,10 +512,16 @@
       placerIndicateur();   // le rail vient de devenir visible : capter sa vraie géométrie, posée d'un coup
       if (deja) {
         // panneau déjà ouvert : seul le contenu change, sauf en entrant dans les Réglages ou en en sortant sur grand
-        // écran, où le panneau change de forme (colonne à droite, ou toute la place)
+        // écran, où le panneau change de forme (colonne à droite, ou toute la place). Au téléphone, la Discussion est
+        // une feuille d'un bord à l'autre et les autres parties gardent leur marge de 8 px (3.0.9) : le panneau change
+        // de forme en passant de l'une aux autres. Mise en page et dessin du panneau à chaque image, ce changement
+        // privait la pastille de la barre d'images pendant sa glissade (16 à 23 images au lieu de 20 à 22,
+        // essais/mesures/3.0.9/navbar-mesures.txt) : il attend que la pastille soit posée (420 ms, liquide.js), le
+        // contenu, lui, change tout de suite, comme en 3.0.8.
         const avant = cible; poserVue();
-        if (avant.x !== cible.x || avant.w !== cible.w) morpher(avant, cible, true);
-        else if (!reduit.matches) corps(c).animate({ opacity: [0, 1], transform: ['translate3d(0, 8px, 0)', 'none'] }, { duration: 260, easing: 'cubic-bezier(.3,1.25,.5,1)' });
+        const change = avant.x !== cible.x || avant.w !== cible.w || avant.h !== cible.h;
+        if (change) morpher(avant, cible, true, large() ? 0 : 420);
+        if ((!change || !large()) && !reduit.matches) corps(c).animate({ opacity: [0, 1], transform: ['translate3d(0, 8px, 0)', 'none'] }, { duration: 260, easing: 'cubic-bezier(.3,1.25,.5,1)' });
       } else {
         dernierOrigine = origine || dock;
         const de = rectDe(dernierOrigine);

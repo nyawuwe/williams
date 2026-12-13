@@ -338,7 +338,7 @@ final class Lien {
     private void notifier(JSONObject j) {
         if (j == null || Agents.technique(j)) return;
         Agents.Msg m = Agents.seul(j);
-        if (m.humain()) return;
+        if (m.humain() || m.technique) return;   // technique : aussi une réponse réduite à sa ligne d'émotion (3.0.9)
         if (Build.VERSION.SDK_INT >= 33
                 && app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             return;

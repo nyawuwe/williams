@@ -105,6 +105,7 @@
     reflechirDebut = maintenantPage();
   }
 
+  const SOURCE_E = window.SourceWilliams.active;
   // dock, couronne, navigation et panneau ; la partie Réglages porte les sentiments, les gestes et les réglages fins
   const ui = Couronne.monter();
   window.WilliamsUI = ui;
@@ -116,6 +117,11 @@
   const teinte = (c) => c === 'calme' ? 'linear-gradient(160deg, #e9567d, #f59a3d 45%, #f6d63e 60%, #9b8ad8)'
     : `linear-gradient(140deg, ${PAL[c].map((v) => `rgb(${v.map((x) => Math.round(x * 255)).join(',')})`).join(', ')})`;
   corpsR.innerHTML = '<div class="grille grille-3">' +
+    // interrupteur « Émotion » (3.0.9), en tête des Réglages et dans l'application seulement : la démo du site
+    // n'écrit à aucun agent. Il règle la discussion, pas le visage : d'où sa carte à lui, avant Sentiment.
+    (SOURCE_E.mode === 'faucon' ? '<section class="bloc"><h3>Discussion</h3>' +
+      '<label class="case"><input type="checkbox" id="emotion" role="switch" checked><span>Émotion</span></label>' +
+      '<p class="note">Demande aux agents une émotion et un geste à la fin de leur réponse.</p></section>' : '') +
     '<section class="bloc"><h3>Sentiment</h3><div class="choix">' +
     ['calme', 'chaleureux', 'ecoute', 'curieux', 'surpris', 'colere', 'abattu', 'ravi'].map((c) =>
       `<button type="button" data-emotion="${c}" aria-pressed="${c === (BOUTON[emotion] || emotion)}"><i class="teinte" style="background:${teinte(c)}" aria-hidden="true"></i>${EMOTIONS[c][0]}</button>`
@@ -148,6 +154,25 @@
     if (action) action.bouton.classList.remove('joue');
     action = { cle, t0: maintenantPage(), bouton: b }; b.classList.add('joue');
   };
+  // émotion et geste qui terminent une réponse d'agent (ligne lue et retirée côté Java, Emotion.lire) : la clé ou le nom
+  // affiché, sans accents ni majuscules ; une valeur inconnue est ignorée, sans erreur. Rend vrai si quelque chose est joué.
+  const sansAccentsE = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’`]/g, "'").toLowerCase().trim();
+  const reconnaitre = (table, v) => { const n = sansAccentsE(v); return n ? Object.keys(table).find((c) => c === n || sansAccentsE(table[c][0]) === n) || null : null; };
+  const jouerReponse = (e, g) => {
+    const cle = reconnaitre(EMOTIONS, e), geste = reconnaitre(ACTIONS, g);
+    if (cle) choisirEmotion(cle);
+    if (geste) jouerAction(geste);
+    return Boolean(cle || geste);
+  };
+  // l'interrupteur se garde dans les préférences de l'application, que le pont relit à chaque envoi (PontWilliams)
+  const caseEmotion = document.getElementById('emotion');
+  if (caseEmotion) {
+    try { caseEmotion.checked = SOURCE_E.preference('emotion') !== 'non'; } catch (erreur) { /* reste actif */ }
+    caseEmotion.onchange = () => {
+      try { SOURCE_E.preference('emotion', caseEmotion.checked ? 'oui' : 'non'); }
+      catch (erreur) { caseEmotion.checked = !caseEmotion.checked; ui.notifier('Le réglage n’a pas pu être enregistré.', { signal: false }); }
+    };
+  }
   for (const b of corpsR.querySelectorAll('[data-emotion]')) b.onclick = () => choisirEmotion(b.dataset.emotion);
   for (const b of corpsR.querySelectorAll('[data-action]')) b.onclick = () => jouerAction(b.dataset.action);
   for (const b of corpsR.querySelectorAll('[data-reflechir]')) b.onclick = () => reflechir(Number(b.dataset.reflechir));
@@ -180,7 +205,7 @@
   }
 
   const conversation = Conversation.monter(ui.corps('discussion'), {
-    choisirEmotion, jouerAction, emotion: () => emotion,
+    choisirEmotion, jouerAction, emotion: () => emotion, jouerReponse, emotionActive: () => Boolean(caseEmotion?.checked),
     statut: ui.statut, etape: ui.etape, visible: () => ui.partie() === 'discussion', notifier: (t) => window.Williams.notifier(t), reflechir,
   });
   const dansUi = (ev) => ui.contient(ev.target);

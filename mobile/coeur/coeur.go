@@ -1109,8 +1109,10 @@ func Reagir(id, emoji string) string {
 	return enJSON(map[string]any{"m": l})
 }
 
-// Transferer renvoie le message id (texte ou pièce), marqué transféré, précédé de prefixe.
-func Transferer(id, prefixe string) string {
+// Transferer renvoie le message id (texte ou pièce), marqué transféré, précédé de prefixe. texte remplace le texte ou
+// la légende d'origine : l'application en retire ce qu'elle y a ajouté elle-même (3.0.9 : consigne d'émotion des
+// messages de Kevin, ligne d'émotion des réponses), jamais autre chose, d'où le contrôle : un début de l'original.
+func Transferer(id, prefixe, texte string) string {
 	x, err := actif()
 	if err != nil {
 		return erreurJSON("%v", err)
@@ -1118,20 +1120,24 @@ func Transferer(id, prefixe string) string {
 	if !idSur.MatchString(id) {
 		return erreurJSON("message inconnu")
 	}
-	if err = x.pret(); err != nil {
-		return erreurJSON("%v", err)
-	}
 	ctx, fin := context.WithTimeout(context.Background(), 60*time.Second)
 	defer fin()
+	// la garde ne lit que le magasin : elle passe avant la connexion, et l'essai l'exécute hors ligne
 	orig, l0, err := x.brut(ctx, id)
 	if err != nil {
+		return erreurJSON("%v", err)
+	}
+	if !strings.HasPrefix(l0.Texte, texte) {
+		return erreurJSON("texte à transférer différent du message")
+	}
+	if err = x.pret(); err != nil {
 		return erreurJSON("%v", err)
 	}
 	ci := &waE2E.ContextInfo{IsForwarded: proto.Bool(true), ForwardingScore: proto.Uint32(1)}
 	var msg *waE2E.Message
 	switch {
 	case orig == nil || orig.GetConversation() != "" || orig.GetExtendedTextMessage() != nil:
-		t := l0.Texte
+		t := texte
 		if strings.TrimSpace(t) == "" {
 			return erreurJSON("rien à transférer")
 		}
@@ -1142,11 +1148,11 @@ func Transferer(id, prefixe string) string {
 		leg := func(c string) *string { return proto.String(strings.TrimSpace(prefixe + c)) }
 		switch {
 		case msg.GetImageMessage() != nil:
-			msg.ImageMessage.Caption, msg.ImageMessage.ContextInfo = leg(msg.ImageMessage.GetCaption()), ci
+			msg.ImageMessage.Caption, msg.ImageMessage.ContextInfo = leg(texte), ci
 		case msg.GetVideoMessage() != nil:
-			msg.VideoMessage.Caption, msg.VideoMessage.ContextInfo = leg(msg.VideoMessage.GetCaption()), ci
+			msg.VideoMessage.Caption, msg.VideoMessage.ContextInfo = leg(texte), ci
 		case msg.GetDocumentMessage() != nil:
-			msg.DocumentMessage.Caption, msg.DocumentMessage.ContextInfo = leg(msg.DocumentMessage.GetCaption()), ci
+			msg.DocumentMessage.Caption, msg.DocumentMessage.ContextInfo = leg(texte), ci
 		case msg.GetAudioMessage() != nil:
 			msg.AudioMessage.ContextInfo = ci
 		case msg.GetStickerMessage() != nil:

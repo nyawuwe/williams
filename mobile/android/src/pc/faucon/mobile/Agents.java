@@ -135,11 +135,15 @@ final class Agents {
         final JSONObject j;
         final String id, type;
         final long ts;
-        final boolean local, technique;
+        final boolean local;
         final int appareil;
+        /** masqué du fil, de l'aperçu, des notifications : échange technique, ou réponse réduite à sa ligne d'émotion */
+        boolean technique;
         String auteur = "kevin", nom = "Kevin", famille = "humain";
         /** destinataire d'un message de Kevin (techlead, agy) ; groupe = fil des filtres */
         String dest, groupe = "kevin", sujet, corps = "", genre = "texte";
+        /** émotion et geste de la ligne qui termine une réponse d'agent (Emotion.lire), retirée de corps ; sinon null */
+        String emotion, geste;
         /** message cité, s'il est dans le fil chargé */
         Msg cible;
 
@@ -204,14 +208,16 @@ final class Agents {
                     appel = true;
                     dest = a ? "techlead" : "agy";
                     corps = brut.substring(a ? ma.end() : mg.end());
-                } else if (!m.local && m.appareil != 0 && m.id.startsWith("3EB0") && m.ts >= DEBUT_POSTE
-                        && citeId.isEmpty()) {
+                } else if (!m.local && m.appareil != 0 && m.id.startsWith("3EB0") && m.ts >= DEBUT_POSTE) {
                     String nom = j.optString("nom", "");
                     String debut = lstrip(brut);
-                    if (RECU.matcher(debut).lookingAt()
+                    // une ligne d'émotion finale est une marque du poste, même dans une réponse qui cite un message :
+                    // Kevin n'en écrit pas, et elle finit par une lettre, quand styleDuPoste veut une ponctuation finale
+                    // (3.0.9). Les autres marques ne valent que sans citation, comme avant.
+                    if (Emotion.lire(strip(brut)) != null || citeId.isEmpty() && (RECU.matcher(debut).lookingAt()
                             || (!"texte".equals(m.type) && !nom.isEmpty() && !NOM_GENERE.matcher(nom).lookingAt()
                             && !nom.startsWith("transfert-"))
-                            || (!debut.toLowerCase(Locale.ROOT).startsWith("http") && styleDuPoste(brut))) {
+                            || (!debut.toLowerCase(Locale.ROOT).startsWith("http") && styleDuPoste(brut)))) {
                         ident = "techlead";
                     }
                 }
@@ -223,6 +229,20 @@ final class Agents {
             boolean humain = m.humain();
             if (humain && !appel && cible != null) {
                 dest = "techlead".equals(cible.famille) ? "techlead" : "agy".equals(cible.famille) ? "agy" : null;
+            }
+            // 3.0.9 : la consigne d'émotion ajoutée aux messages de Kevin et la ligne d'émotion qui termine une réponse
+            // ne s'affichent nulle part (bulle, citation, aperçu de l'agent, notification), interrupteur actif ou non. La
+            // ligne se lit AVANT le sujet : seule dans son message, « Émotion : ravi » ne devient pas un sujet, et le
+            // message, vide sans elle, est masqué comme un échange technique ; la page joue quand même l'émotion
+            // (PontWilliams.evenement). Un transfert peut porter l'une ou l'autre : il perd les deux.
+            corps = strip(corps);
+            if (humain) corps = m.j.optBoolean("transfere", false) ? Emotion.retirer(corps) : Emotion.sansConsigne(corps);
+            else {
+                String[] e = Emotion.lire(corps);
+                if (e != null) {
+                    corps = e[0]; m.emotion = e[1]; m.geste = e[2];
+                    if (corps.isEmpty() && "texte".equals(m.type)) m.technique = true;
+                }
             }
             if (indicatif && !humain) {   // un sujet ne se lit qu'après un indicatif
                 String[] s = sujet(corps);

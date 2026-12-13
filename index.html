@@ -405,10 +405,13 @@
     .conv:not([data-vue=fil]) .conv-principal { display: none; }
     .conv[data-vue=recherche] .conv-bloc:not([data-bloc=recherche]), .conv[data-vue=epingles] .conv-bloc:not([data-bloc=epingles]),
     .conv[data-vue=outils] .conv-bloc:not([data-bloc=outils]), .conv[data-vue=detail] .conv-bloc { display: none; }
-    .conv-fil { padding: 14px; }
-    .conv-saisie { padding: 10px 10px 10px; }
-    .conv-citation { margin: 0 10px 6px; }
-    .conv-aperçu { padding: 0 14px 4px; }
+    /* pleine largeur : le panneau touche les bords (couronne.js), il ne reste qu'un retrait de 6 px pour que bulles
+       et champ ne collent pas au bord, et les zones sûres de l'écran (découpe, coins arrondis, barre du bas) */
+    .conv-vues { padding-left: max(6px, env(safe-area-inset-left)); padding-right: max(6px, env(safe-area-inset-right)); }
+    .conv-fil { padding: 12px max(6px, env(safe-area-inset-right)) 12px max(6px, env(safe-area-inset-left)); }
+    .conv-saisie { padding: 8px max(6px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left)); }
+    .conv-citation { margin: 0 max(6px, env(safe-area-inset-right)) 6px max(6px, env(safe-area-inset-left)); }
+    .conv-aperçu { padding: 0 max(12px, env(safe-area-inset-right)) 4px max(12px, env(safe-area-inset-left)); }
     .conv-joindre { display: none; }   /* « Joindre une pièce » reste dans Outils */
     .conv-rangee, .conv-menu { max-width: 94%; }
   }
