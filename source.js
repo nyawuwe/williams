@@ -217,7 +217,11 @@
           && (sujet === 'tout' || m.sujet === sujet)).slice(offset, offset + limite));
       },
       tousLesMessages: () => clone(messages),
+      // 3.0.10 : tout l'historique gardé par le cœur, pas seulement les messages déjà lus (au plus 20 000) ;
+      // pour la recherche et la galerie
+      chargerTout() { for (let i = 0; resteAnciens && i < 40; i++) chargerAnciens(500); },
       recherche(terme) {
+        reel.chargerTout();
         const q = terme.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('fr');
         return clone(messages.filter((m) => (m.texte + ' ' + (m.piece?.nom || '')).normalize('NFD')
           .replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('fr').includes(q)));
@@ -255,11 +259,6 @@
           if (m) m.epingle = Boolean(r.epingle);
           return null;
         }
-        if (type === 'poste') {
-          const r = appel('actionPoste', donnees);
-          rechargerPoste();
-          return clone(r);
-        }
         if (type === 'appareil') {
           const r = appel(donnees.action === 'oublier' ? 'oublierAppareil' : 'appairer', donnees);
           etat = appel('etat');
@@ -288,15 +287,49 @@
       copier(texte) { appel('copier', { texte }); },
       ouvrirLien(url) { appel('ouvrirLien', { url }); },
       exporter() { appel('exporterPoste'); },
-      lierPoste() { return appel('lierPoste'); },
+      lierPoste() { const r = appel('lierPoste'); rechargerPoste(); return r; },
       oublierPoste() { return appel('oublierPoste'); },
       actualiserPoste: () => rechargerPoste('actualiserPoste'),
+      relirePoste: () => clone(rechargerPoste('poste')),
+      // 3.0.10 : les routes de la passerelle, comme la 2.4.1 les appelait ; la réponse arrive par l'événement
+      // 'posteReponse' : { code, r (réponse brute), forme (statistiques mises en forme par le pont) }
+      lirePoste: (chemin) => demandePoste('lirePoste', { chemin }),
+      agirPoste: (chemin, corps = {}) => demandePoste('agirPoste', { chemin, corps }),
+      demanderReleve() { const r = appel('demanderReleve'); rechargerPoste(); return r; },
+      connexionPermanente(valeur) { return appel('connexionPermanente', valeur === undefined ? {} : { valeur: Boolean(valeur) }).permanent; },
+      exporterStats() { appel('exporterStats'); },
+      // 3.0.10 : tout le fil gardé ici est affiché ; le téléphone de Kevin envoie les messages plus anciens, qui
+      // arrivent par l'évènement 'historique' ({ nombre })
+      demanderHistorique() { return appel('historique'); },
+      renouvelerCode() { return appel('renouvelerCode'); },
+      apercuEnvoi(destinataire, texte) { return appel('apercuEnvoi', { destinataire, texte: String(texte).slice(0, 4000) }); },
+      ouvrirWhatsapp(code) { return appel('ouvrirWhatsapp', { code }); },
+      resteAnciens: () => resteAnciens,
     };
+    const attentes = new Map();
+    let numero = 0;
+    function demandePoste(action, donnees) {
+      const jeton = `p${Date.now().toString(36)}${(numero++).toString(36)}`;
+      return new Promise((resoudre, rejeter) => {
+        const fin = setTimeout(() => { attentes.delete(jeton); rejeter(new Error('Le poste ne répond pas.')); }, 40000);
+        attentes.set(jeton, (e) => { clearTimeout(fin); resoudre({ code: e.code, r: e.r || {}, forme: e.forme || null }); });
+        try { appel(action, { ...donnees, jeton }); }
+        catch (erreur) { clearTimeout(fin); attentes.delete(jeton); rejeter(erreur); }
+      });
+    }
 
     global.SourceWilliamsEvenement = (e) => {
+      if (e?.type === 'posteReponse') {
+        const suite = attentes.get(e.jeton);
+        attentes.delete(e.jeton);
+        suite?.(e);
+        return;
+      }
       // d'abord l'abandon d'un message vocal : les boutons micro doivent revenir au repos même si la relecture échoue
       if (e?.type === 'vocal') global.GesteVocal?.evenement?.(e);
       try {
+        // des messages plus anciens viennent d'être rangés : la lecture vers le passé reprend dans le magasin
+        if (e.type === 'historique' && Number(e.nombre) > 0) resteAnciens = true;
         if (['message', 'maj', 'historique', 'pret', 'piece', 'vocal'].includes(e.type)) {
           rechargerMessages(); rechargerAgents();
         }
@@ -304,7 +337,7 @@
         global.Conversation?.evenement?.(e);
         global.WilliamsUI?.actualiserAgents?.();
         global.WilliamsUI?.actualiserMedias?.();
-        global.WilliamsUI?.actualiserAppareils?.();
+        global.WilliamsUI?.actualiserAppareils?.(e);
         if (e.type === 'poste') { rechargerPoste(); global.WilliamsUI?.actualiserPoste?.(); }
       } catch (erreur) {
         global.WilliamsUI?.notifier?.('La dernière mise à jour n’a pas pu être affichée.');

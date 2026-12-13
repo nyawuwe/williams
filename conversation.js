@@ -68,7 +68,8 @@
   // ---------- interface ----------
   // Le fil, la saisie et les outils du fil se montent dans le conteneur fourni (la partie Discussion du panneau).
   // Ordinateur : le fil à gauche, une colonne d'outils à droite, tout visible. Téléphone : une rangée de vues
-  // (Fil, Recherche, Épinglés et pièces, Outils) remplace la colonne. Rien ne flotte au-dessus du fil.
+  // (Fil, Recherche, Épinglés et pièces, Outils) remplace la colonne ; seuls le bandeau « Hors ligne » et le retour au bas
+  // du fil restent sur le fil.
   // options : choisirEmotion(cle), jouerAction(cle), emotion() = émotion courante,
   // statut(s) = repos, reflechit ou nouveau, etape(nom) = agent consulté (null : fini), visible() = fil affiché
   function monter(conteneur, options) {
@@ -82,9 +83,16 @@
           '<button type="button" role="tab" data-conv-vue="outils" aria-selected="false">Outils</button>' +
         '</div>' +
         '<div class="conv-principal">' +
+          '<div class="conv-epingle" hidden><button type="button" class="conv-epingle-aller"><span class="conv-epingle-tete"></span><span class="conv-epingle-texte"></span></button>' +
+            '<button type="button" class="conv-epingle-options" aria-label="Options des messages épinglés" aria-expanded="false">' + icone('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>') + '</button>' +
+            '<div class="conv-epingle-menu" hidden><button type="button" data-epingle="un">Désépingler ce message</button><button type="button" data-epingle="tout">Tout désépingler</button></div></div>' +
+          '<p class="conv-bandeau" role="status" hidden></p>' +
           '<div class="conv-fil" role="log" aria-live="polite"></div>' +
+          // 3.0.10 : au téléphone, la colonne d'outils est une vue à part ; le retour en bas flotte donc sur le fil
+          '<div class="conv-flottant"><button type="button" class="conv-bas" aria-label="Aller au bas du fil" hidden>' + icone('<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>') + '<span data-nouveaux-flottant></span></button></div>' +
           '<p class="conv-vide" hidden>Aucun message ne correspond à cette recherche.</p>' +
           '<div class="conv-citation" hidden><span class="conv-citation-texte"></span><button type="button" class="conv-citation-retirer" aria-label="Retirer la citation">' + icone('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>') + '</button></div>' +
+          '<div class="conv-part" hidden><p class="conv-part-ligne"></p><p class="conv-part-consigne" hidden></p></div>' +
           '<div class="conv-aperçu" role="status"></div>' +
           '<form class="conv-saisie" autocomplete="off"><div class="conv-champ">' +
             '<select name="destinataire" class="conv-destinataire" aria-label="Destinataire"><option>Williams</option><option>Recherche</option><option>Rédaction</option><option>Code</option><option>Agenda</option></select>' +
@@ -97,7 +105,7 @@
           '<section class="conv-detail" hidden aria-labelledby="conv-detail-titre"></section>' +
           '<section class="conv-bloc" data-bloc="recherche"><h3>Rechercher dans le fil</h3>' +
             '<input type="search" data-recherche placeholder="Un mot, une pièce" aria-label="Rechercher dans les messages et les pièces">' +
-            '<p class="conv-compte" data-recherche-compte></p></section>' +
+            '<p class="conv-compte" data-recherche-compte></p><div class="conv-resultats" data-resultats></div></section>' +
           '<section class="conv-bloc" data-bloc="epingles"><h3>Épinglés</h3><div class="conv-pins"></div></section>' +
           '<section class="conv-bloc" data-bloc="epingles"><h3>Pièces jointes</h3><div class="conv-pieces"></div></section>' +
           '<section class="conv-bloc" data-bloc="outils"><h3>Outils du fil</h3><div class="conv-outils">' +
@@ -137,6 +145,7 @@
     const vide = conteneur.querySelector('.conv-vide');
     const barreRecherche = conteneur.querySelector('[data-recherche]');
     const compteRecherche = conteneur.querySelector('[data-recherche-compte]');
+    const resultats = conteneur.querySelector('[data-resultats]');
     const destinataire = form.elements.destinataire;
     if (REEL) {
       destinataire.replaceChildren();
@@ -160,11 +169,11 @@
     let vueAvantDetail = 'fil';
     // pastille liquide des vues (téléphone) : elle glisse d'une vue à l'autre, comme celle de la barre de navigation
     const glisseVues = global.Liquide.glisseur(conteneur.querySelector('.conv-vues'));
-    function montrerVue(v) {
+    function montrerVue(v, enBas = true) {
       racineConv.dataset.vue = v;
       for (const b of conteneur.querySelectorAll('[data-conv-vue]')) b.setAttribute('aria-selected', String(b.dataset.convVue === v));
       glisseVues.placer();
-      if (v === 'fil') requestAnimationFrame(defiler);
+      if (v === 'fil' && enBas) requestAnimationFrame(defiler);
     }
     conteneur.querySelector('.conv-vues').addEventListener('click', (ev) => {
       const b = ev.target.closest('[data-conv-vue]'); if (!b) return;
@@ -234,7 +243,7 @@
       }
       const statut = document.createElement('span'); statut.className = 'conv-statut';
       const aVerifier = m.statut === 'À vérifier' || m.statut === 'Refusé';
-      statut.textContent = m.auteur === 'vous' && m.statut ? `${m.heure}, ${aVerifier ? 'à vérifier' : m.statut}` : m.heure;
+      statut.textContent = m.auteur === 'vous' && m.statut ? `${m.heure}, ${m.echec ? 'non envoyé' : aVerifier ? 'à vérifier' : m.statut}` : m.heure;
       if (aVerifier) statut.dataset.etat = 'verifier';
       bulle.appendChild(statut);
       rangee.appendChild(bulle);
@@ -292,8 +301,16 @@
         offsetAncien = fil.querySelectorAll('.conv-message').length;
         if (!reste) break;
       }
-      montrerVue('fil');
-      cibleM?.scrollIntoView({ behavior: reduit.matches ? 'instant' : 'smooth', block: 'center' });
+      // sans ramener le fil en bas, ni par montrerVue ni par l'observateur de taille quand le fil réapparaît
+      if (cibleM) collerEnBas = false;
+      montrerVue('fil', !cibleM);
+      // défilement du seul fil, après la mise en page de la vue : scrollIntoView restait sans effet au retour de
+      // la recherche, et un long saut se fait d'un coup plutôt qu'en glissant sur des milliers de pixels
+      if (cibleM) requestAnimationFrame(() => {
+        const r = cibleM.getBoundingClientRect(), rf = fil.getBoundingClientRect();
+        const delta = r.top - rf.top - (fil.clientHeight - r.height) / 2;
+        fil.scrollTo({ top: fil.scrollTop + delta, behavior: reduit.matches || Math.abs(delta) > 2500 ? 'instant' : 'smooth' });
+      });
       if (cibleM) { cibleM.classList.add('surbrillance'); setTimeout(() => cibleM.classList.remove('surbrillance'), 1400); }
     }
     // « Messages plus anciens » : la suite se repère par l'id du plus ancien message affiché, dans le fil complet,
@@ -338,7 +355,7 @@
       vide.hidden = n > 0;
       vide.textContent = recherche ? 'Aucun message ne correspond à cette recherche.' : 'Aucun message pour l’instant.';
       fil.hidden = n === 0;   // fil vide : le message prend sa place en haut, plutôt que tout en bas
-      compteRecherche.textContent = recherche ? `${n} message${n > 1 ? 's' : ''} sur ${fil.querySelectorAll('.conv-message').length}` : '';
+      if (!recherche) { compteRecherche.textContent = ''; resultats.replaceChildren(); }
     }
     function selectionner(agent) {
       agentActif = agent === 'tout' || nomsAgents.has(agent) ? agent : [...nomsAgents].find(([, nom]) => nom === agent)?.[0] || 'tout';
@@ -353,9 +370,46 @@
       }
       montrerVue('fil');
     }
+    // 3.0.10, comme la 2.4.1 : la barre des épinglés au-dessus du fil ; la toucher mène au message et passe au suivant,
+    // ses options désépinglent celui-ci ou tous (confirmé)
+    const barreEp = conteneur.querySelector('.conv-epingle'), menuEp = barreEp.querySelector('.conv-epingle-menu');
+    const optionsEp = barreEp.querySelector('.conv-epingle-options');
+    let indexEp = 0;
+    function majBarreEpingles(liste) {
+      barreEp.hidden = !liste.length;
+      if (!liste.length) { menuEp.hidden = true; return; }
+      if (indexEp >= liste.length) indexEp = 0;
+      const m = liste[indexEp];
+      barreEp.dataset.id = m.id;
+      barreEp.querySelector('.conv-epingle-tete').textContent = liste.length > 1 ? `Épinglé (${indexEp + 1}/${liste.length})` : 'Épinglé';
+      barreEp.querySelector('.conv-epingle-texte').textContent = String(m.texte || m.piece?.nom || 'Message').replace(/\s+/g, ' ').slice(0, 140);
+      barreEp.querySelector('.conv-epingle-aller').setAttribute('aria-label', `Aller au message épinglé${f}: ${String(m.texte || '').slice(0, 80)}`);
+    }
+    function desepingler(ids) {
+      for (const id of ids) {
+        try { SOURCE.changement('epingle', { id }); } catch (erreur) { apercu.textContent = erreur.message; break; }
+        const m = SOURCE.tousLesMessages().find((x) => x.id === id), el = fil.querySelector(`[data-id="${CSS.escape(String(id))}"]`);
+        if (m && el) el.replaceWith(messageElement(m, true));
+      }
+      menuEp.hidden = true; optionsEp.setAttribute('aria-expanded', 'false');
+      afficherEpingles(); appliquerFiltres();
+    }
+    barreEp.querySelector('.conv-epingle-aller').addEventListener('click', () => {
+      const id = barreEp.dataset.id; indexEp++; afficherEpingles(); allerAu(id);
+    });
+    optionsEp.addEventListener('click', () => { menuEp.hidden = !menuEp.hidden; optionsEp.setAttribute('aria-expanded', String(!menuEp.hidden)); });
+    menuEp.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-epingle]'); if (!b) return;
+      if (b.dataset.epingle === 'un') { desepingler([barreEp.dataset.id]); return; }
+      if (b.dataset.arme !== 'true') { b.dataset.arme = 'true'; b.textContent = 'Confirmer : tout désépingler'; setTimeout(() => { delete b.dataset.arme; b.textContent = 'Tout désépingler'; }, 4000); return; }
+      delete b.dataset.arme; b.textContent = 'Tout désépingler';
+      desepingler(SOURCE.tousLesMessages().filter((x) => x.epingle).map((x) => x.id));
+      apercu.textContent = 'Tous les messages sont désépinglés.';
+    });
     function afficherEpingles() {
       pins.replaceChildren();
       const liste = SOURCE.tousLesMessages().filter((x) => x.epingle);
+      majBarreEpingles(liste);
       if (!liste.length) { const p = document.createElement('p'); p.className = 'conv-note'; p.textContent = 'Aucun message épinglé.'; pins.appendChild(p); }
       for (const m of liste) {
         const b = document.createElement('button'); b.type = 'button'; b.className = 'conv-lien-message';
@@ -441,12 +495,31 @@
         SOURCE.changement('statut', { id: m.id, valeur: 'envoyé' }); m.statut = 'envoyé';
         article.replaceWith(messageElement(m, true)); return;
       }
+      if (action === 'renvoyer' || action === 'supprimerEchec') {
+        const x = echecs.find((y) => y.id === m.id);
+        if (action === 'supprimerEchec') {
+          if (bouton.dataset.arme !== 'true') { bouton.dataset.arme = 'true'; bouton.textContent = 'Confirmer la suppression'; return; }
+          echecs = echecs.filter((y) => y.id !== m.id); garderEchecs(); article.remove(); appliquerFiltres();
+          apercu.textContent = 'Envoi supprimé : il ne partira pas.'; return;
+        }
+        if (!x || occupe) return;
+        occupe = true; majEnvoi();
+        try {
+          const envoye = SOURCE.changement('message', { texte: x.texte, citation: x.citation, destinataire: x.destinataire });
+          echecs = echecs.filter((y) => y.id !== m.id); garderEchecs(); article.remove();
+          apparaitre(messageElement(envoye)); apercu.textContent = 'Message envoyé.'; defiler();
+        } catch (erreur) {
+          x.erreur = erreur.message; garderEchecs(); apercu.textContent = `Toujours pas envoyé${f}: ${erreur.message}`;
+        } finally { occupe = false; majEnvoi(); }
+        return;
+      }
       if (action === 'retirer') {
         if (bouton.dataset.arme !== 'true') { bouton.dataset.arme = 'true'; bouton.textContent = 'Confirmer le retrait'; return; }
         SOURCE.changement('retirer', { id: m.id }); article.remove(); return;
       }
       if (action === 'citer') {
-        citationActive = { id: m.id, texte: m.texte.slice(0, 90) };
+        citationActive = { id: m.id, texte: m.texte.slice(0, 90), qui: m.auteur === 'vous' ? 'vous' : nomsAgents.get(m.agent) || m.nomAgent || 'Williams' };
+        planifierPartAinsi();
         citation.hidden = false; citation.querySelector('.conv-citation-texte').textContent = `En réponse à${f}: ${citationActive.texte}`;
         if (nomsAgents.has(m.agent)) selectionner(m.agent);
         fermerMenus(); champ.focus(); return;
@@ -484,13 +557,22 @@
           ? '<option value="techlead">techlead</option><option value="agy">agy</option><option value="note">Note</option>'
           : '<option>Recherche</option><option>Rédaction</option><option>Code</option><option>Agenda</option>'}</select></label><label>Commentaire<textarea name="commentaire" rows="3" placeholder="Ajoutez un mot pour le destinataire"></textarea></label><p class="conv-aperçu-transfert"></p><button type="submit" class="conv-principal-bouton">${REEL ? 'Transférer' : 'Transférer en simulation'}</button>`;
         const apercuTransfert = contenu.querySelector('.conv-aperçu-transfert'), cibleT = contenu.elements.cible, commentaire = contenu.elements.commentaire;
-        const maj = () => { apercuTransfert.textContent = `${cibleT.selectedOptions[0].textContent} recevra${f}: ${commentaire.value || m.texte.slice(0, 60)}`; };
+        // 3.0.10, comme la 2.4.1 : un vocal ou un autocollant part seul ; le commentaire est fermé et Kevin le sait
+        const sansPrefixe = REEL && (m.type === 'audio' || m.type === 'sticker');
+        if (sansPrefixe) {
+          commentaire.disabled = true;
+          const note = document.createElement('p'); note.className = 'conv-note conv-note-ocre';
+          note.textContent = 'Le préfixe et le commentaire ne sont pas ajoutés aux vocaux et autocollants.';
+          commentaire.closest('label').after(note);
+        }
+        const maj = () => { apercuTransfert.textContent = sansPrefixe ? `Part ainsi${f}: ${m.type === 'audio' ? '[Message vocal transféré]' : '[Autocollant transféré]'}`
+          : `${cibleT.selectedOptions[0].textContent} recevra${f}: ${commentaire.value || m.texte.slice(0, 60)}`; };
         contenu.addEventListener('input', maj); maj();
         contenu.addEventListener('submit', (e) => {
           e.preventDefault();
           try {
             if (REEL) {
-              const transfert = SOURCE.changement('transfert', { id: m.id, destinataire: cibleT.value, commentaire: commentaire.value });
+              const transfert = SOURCE.changement('transfert', { id: m.id, destinataire: cibleT.value, commentaire: sansPrefixe ? '' : commentaire.value });
               apparaitre(messageElement(transfert));
             } else {
               const texteTransfert = `${commentaire.value ? `${commentaire.value}\n` : ''}Message transféré${f}: ${m.texte}`;
@@ -500,6 +582,17 @@
           } catch (erreur) { apercuTransfert.textContent = erreur.message; }
         });
         fermerMenus(); afficherDetail('Transférer un message', contenu); return;
+      }
+      // 3.0.10 : au doigt, l'appui long ouvre les actions ; le texte se sélectionne ici, en entier (la 2.4.1 avait
+      // « Texte complet ») ; à la souris, il se sélectionne aussi dans la bulle
+      if (action === 'texte') {
+        const contenu = document.createElement('div');
+        const t = document.createElement('p'); t.className = 'conv-texte-complet'; t.textContent = m.texte;
+        const copierB = document.createElement('button'); copierB.type = 'button'; copierB.className = 'conv-principal-bouton'; copierB.textContent = 'Tout copier';
+        copierB.addEventListener('click', () => actionMessage('copier', m, copierB, article));
+        contenu.append(t, copierB);
+        fermerMenus(); afficherDetail('Texte du message', contenu);
+        return;
       }
       if (action === 'infos') {
         const contenu = document.createElement('dl'); contenu.className = 'conv-infos';
@@ -522,8 +615,9 @@
       plus.innerHTML = ICONE_PLUS;
       const menu = document.createElement('div'); menu.className = 'conv-menu'; menu.setAttribute('role', 'group'); menu.setAttribute('aria-label', 'Actions du message'); menu.hidden = true;
       // « Retirer » n'existe que dans la démo : le pont n'a aucune action pour effacer un message de la conversation
-      const entrees = m.statut === 'À vérifier' || m.statut === 'Refusé' ? (REEL ? [['reessayer', 'Réessayer l’envoi']] : [['reessayer', 'Réessayer l’envoi'], ['retirer', 'Retirer']]) : [];
-      entrees.push(['citer', 'Répondre en citant'], ['reaction', 'Réagir'], ['copier', 'Copier'], ['transfert', 'Transférer'], ['epingle', m.epingle ? 'Désépingler' : 'Épingler'], ['infos', 'Informations']);
+      const entrees = m.echec ? [['renvoyer', 'Réessayer l’envoi'], ['reessayer', 'Remettre dans le champ'], ['copier', 'Copier'], ['supprimerEchec', 'Supprimer']]
+        : m.statut === 'À vérifier' || m.statut === 'Refusé' ? (REEL ? [['reessayer', 'Réessayer l’envoi']] : [['reessayer', 'Réessayer l’envoi'], ['retirer', 'Retirer']]) : [];
+      if (!m.echec) entrees.push(['citer', 'Répondre en citant'], ['reaction', 'Réagir'], ['copier', 'Copier'], ...(m.texte?.trim() ? [['texte', 'Sélectionner le texte']] : []), ['transfert', 'Transférer'], ['epingle', m.epingle ? 'Désépingler' : 'Épingler'], ['infos', 'Informations']);
       for (const [action, label] of entrees) {
         const b = document.createElement('button'); b.type = 'button'; b.dataset.action = action; b.textContent = label;
         b.addEventListener('click', () => actionMessage(action, m, b, article));
@@ -607,15 +701,57 @@
     }
     document.addEventListener('pointerdown', (ev) => { if (!ev.target.closest?.('.conv-menu, .conv-plus, .msg')) fermerMenus(); });
     fil.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && fil.querySelector('.menu-ouvert')) { fermerMenus(); ev.stopPropagation(); } });
+    let echecs = [];
+    if (REEL) {
+      try { echecs = JSON.parse(SOURCE.preference('envois_echec') || '[]').filter((x) => x && typeof x.texte === 'string' && typeof x.id === 'string').slice(-20); }
+      catch (erreur) { echecs = []; }
+    }
+    function garderEchecs() {
+      if (!REEL) return;
+      try { SOURCE.preference('envois_echec', JSON.stringify(echecs.slice(-20))); } catch (erreur) { /* gardé pour la session */ }
+    }
+    function bulleEchec(x) {
+      const d = new Date(x.ts || Date.now());
+      const el = messageElement({ id: x.id, agent: x.destinataire || 'techlead', groupe: x.destinataire || '', auteur: 'vous', texte: x.texte, ts: x.ts,
+        jour: '', heure: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`, sujet: 'Échange général', type: 'texte',
+        reactions: [], citation: x.citation || null, epingle: false, accuse: false, statut: 'Refusé', piece: null, echec: x.erreur || true }, true);
+      el.dataset.echec = 'true';
+      return el;
+    }
+    function afficherEchecs() {
+      for (const el of fil.querySelectorAll('[data-echec]')) el.remove();
+      for (const x of echecs) bulleEchec(x);
+      appliquerFiltres();
+    }
     const initMessages = SOURCE.messages({ limite: 40 }).reverse();
     afficherListe(initMessages);
     offsetAncien = initMessages.length;
+    afficherEchecs();
     afficherEpingles(); afficherPieces();
 
     // ---------- échange ----------
     const historique = [];
     let occupe = false, retourNeutre = 0;
+    // 3.0.10, comme la 2.4.1 : « Part ainsi » montre ce qui part vraiment (préfixe, citation) et, en entier, la consigne
+    // d'émotion que l'envoi ajoute ; le pont la compose comme à l'envoi (Emotion.composer)
+    const partAinsi = conteneur.querySelector('.conv-part');
+    let minuteriePart = 0;
+    function majPartAinsi() {
+      if (!REEL) return;
+      const t = champ.value.trim();
+      if (!t && !citationActive) { partAinsi.hidden = true; return; }
+      let r = { prefixe: '', consigne: '' };
+      try { r = SOURCE.apercuEnvoi(destinataire.value, t); } catch (erreur) { /* l'aperçu se passe du pont */ }
+      const corps = (r.prefixe + t).trim(), extrait = corps.length > 140 ? corps.slice(0, 139) + '…' : corps;
+      const qui = citationActive ? ` [en réponse à ${citationActive.qui || 'un message'}]` : '';
+      partAinsi.querySelector('.conv-part-ligne').textContent = `Part ainsi${f}: ${extrait || r.prefixe.trim()}${qui}`;
+      const c = partAinsi.querySelector('.conv-part-consigne');
+      c.textContent = r.consigne ? `Ajouté à la fin${f}: ${r.consigne}` : ''; c.hidden = !r.consigne;
+      partAinsi.hidden = false;
+    }
+    const planifierPartAinsi = () => { clearTimeout(minuteriePart); minuteriePart = setTimeout(majPartAinsi, 120); };
     const majEnvoi = () => {
+      planifierPartAinsi();
       const vide = !champ.value.trim();
       envoi.disabled = occupe || vide;
       // comme WhatsApp : champ vide, le micro prend la place du bouton d'envoi ; il reste là tant qu'il enregistre
@@ -658,6 +794,19 @@
       suggestions.appendChild(b);
     }
 
+    // 3.0.10 : dans l'application, Williams réfléchit entre l'envoi d'un message à un agent et sa réponse (quatre
+    // minutes au plus) ; la réponse, ou une réponse réduite à sa ligne d'émotion, y met fin
+    let attenteReponse = 0;
+    function debutAttente() {
+      clearTimeout(attenteReponse);
+      options.reflechir?.(3.4, true); options.statut('reflechit');
+      attenteReponse = setTimeout(() => { attenteReponse = 0; options.reflechir?.(0); options.statut('repos'); }, 240000);
+    }
+    function finAttente() {
+      if (!attenteReponse) return;
+      clearTimeout(attenteReponse); attenteReponse = 0;
+      options.reflechir?.(0); options.statut('repos');
+    }
     async function envoyer(texte) {
       texte = texte.trim();
       if (!texte || occupe) return;
@@ -670,9 +819,20 @@
           apparaitre(messageElement(m));
           oublierBrouillon(destinataire.value);
           champ.value = ''; ajusterHauteur(); citation.hidden = true; citationActive = null; apercu.textContent = '';
-          options.choisirEmotion('ecoute'); options.statut('repos'); defiler();
+          options.choisirEmotion('ecoute');
+          if (destinataire.value !== 'kevin') debutAttente(); else options.statut('repos');
+          defiler();
         } catch (erreur) {
-          champ.value = texte; ajusterHauteur(); apercu.textContent = erreur.message; options.statut('nouveau');
+          // 3.0.10, comme la 2.4.1 : l'envoi refusé reste dans le fil, « non envoyé », gardé sur le téléphone, avec
+          // Réessayer l'envoi, Remettre dans le champ et Supprimer dans ses actions
+          const x = { id: `echec-${Date.now().toString(36)}`, texte, citation: citationActive, destinataire: destinataire.value, ts: Date.now(), erreur: erreur.message };
+          echecs.push(x); garderEchecs();
+          if (recherche) { recherche = ''; barreRecherche.value = ''; appliquerFiltres(); }
+          oublierBrouillon(destinataire.value);
+          champ.value = ''; ajusterHauteur(); citation.hidden = true; citationActive = null;
+          apparaitre(bulleEchec(x)); defiler();
+          apercu.textContent = `Non envoyé${f}: ${erreur.message} Le message reste dans le fil : touchez-le pour réessayer ou le supprimer.`;
+          options.statut('nouveau');
         } finally { occupe = false; majEnvoi(); }
         return;
       }
@@ -715,33 +875,91 @@
       retourNeutre = setTimeout(() => { if (options.emotion() === e) options.choisirEmotion('calme'); }, 4500);
     }
     form.addEventListener('submit', (ev) => { ev.preventDefault(); envoyer(champ.value); });
-    citation.querySelector('.conv-citation-retirer').addEventListener('click', () => { citation.hidden = true; citationActive = null; champ.focus(); });
+    citation.querySelector('.conv-citation-retirer').addEventListener('click', () => { citation.hidden = true; citationActive = null; planifierPartAinsi(); champ.focus(); });
     const boutonBas = conteneur.querySelector('[data-conv=bas]');
     const labelNouveaux = conteneur.querySelector('[data-nouveaux]');
     const champPiece = conteneur.querySelector('[data-piece]');
     const boutonJoindre = conteneur.querySelector('[data-conv=joindre]');
+    const basFlottant = conteneur.querySelector('.conv-bas'), nouveauxFlottant = conteneur.querySelector('[data-nouveaux-flottant]');
     const majBas = () => {
       const auBas = fil.scrollHeight - fil.scrollTop - fil.clientHeight < 48;
       if (auBas) nonLus = 0;   // arrivé en bas à la main : les nouveaux sont lus
-      boutonBas.disabled = auBas;
+      boutonBas.disabled = auBas; basFlottant.hidden = auBas;
       labelNouveaux.textContent = nonLus ? `, ${nonLus} nouveau${nonLus > 1 ? 'x' : ''}` : '';
+      nouveauxFlottant.textContent = nonLus || '';
+      basFlottant.setAttribute('aria-label', nonLus ? `Aller au bas du fil, ${nonLus} nouveau${nonLus > 1 ? 'x' : ''}` : 'Aller au bas du fil');
+    };
+    const bandeau = conteneur.querySelector('.conv-bandeau');
+    const majBandeau = () => {
+      bandeau.hidden = enLigne;
+      bandeau.textContent = REEL ? 'Hors ligne. Un message envoyé maintenant reste dans le fil, à réessayer.' : 'Liaison simulée coupée : les messages ne partent pas.';
     };
     const boutonAnciens = conteneur.querySelector('[data-conv=anciens]');
-    boutonAnciens.addEventListener('click', () => {
+    // 3.0.10 : la suite du fil se charge d'elle-même quand on remonte en haut. Quand tout ce qui est gardé ici est
+    // affiché, le téléphone de Kevin est sollicité (Coeur.historique), une fois par minute et demie au plus ; la réponse
+    // arrive en évènement « historique ».
+    let attenteHisto = 0, histoEpuise = 0, silenceHisto = 0;
+    function remonter() {
       const { ajout, reste } = chargerPlusAnciens();
       if (ajout.length) afficherListe(ajout.reverse(), true);
-      boutonAnciens.disabled = !reste;
       offsetAncien = fil.querySelectorAll('.conv-message').length;
-      montrerVue('fil');
+      boutonAnciens.disabled = !reste && !REEL;
+      if (ajout.length || reste || !REEL || SOURCE.etat().rejeu) return ajout.length;
+      if (Date.now() - attenteHisto < 90000 || Date.now() - histoEpuise < 600000) return 0;
+      try { SOURCE.demanderHistorique(); }
+      catch (erreur) { options.notifier?.(`Messages plus anciens\u202f: ${erreur.message}`); return 0; }
+      attenteHisto = Date.now();
+      options.notifier?.('Demande envoyée à votre téléphone : les messages plus anciens arrivent.');
+      clearTimeout(silenceHisto);
+      silenceHisto = setTimeout(() => {
+        if (!attenteHisto) return;
+        attenteHisto = 0;
+        options.notifier?.('Votre téléphone n’a pas envoyé de messages plus anciens : il est peut-être éteint ou hors ligne.');
+      }, 90000);
+      return 0;
+    }
+    boutonAnciens.addEventListener('click', () => { remonter(); montrerVue('fil'); });
+    fil.addEventListener('scroll', () => { if (fil.scrollTop < 80 && fil.scrollHeight > fil.clientHeight + 80) remonter(); }, { passive: true });
+    // 3.0.10 : la recherche porte sur tout l'historique gardé (SOURCE.recherche), pas seulement sur les bulles
+    // affichées ; chaque résultat mène au message, le fil remontant par pages jusqu'à lui (allerAu)
+    let minuterieRecherche = 0;
+    function chercherPartout() {
+      resultats.replaceChildren();
+      const q = barreRecherche.value.trim();
+      if (q.length < 2) return;
+      let l;
+      try { l = SOURCE.recherche(q); } catch (erreur) { compteRecherche.textContent = erreur.message; return; }
+      l.sort((x, y) => (y.ts || 0) - (x.ts || 0));
+      const nq = sansAccentsConv(q);
+      compteRecherche.textContent = l.length ? `${l.length} message${l.length > 1 ? 's' : ''} dans tout l’historique${l.length > 60 ? ', les 60 plus récents ci-dessous' : ''}` : 'Aucun message de l’historique ne contient ce mot.';
+      for (const m of l.slice(0, 60)) {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'conv-lien-message';
+        const t = String(m.texte || m.piece?.nom || ''), i = sansAccentsConv(t).indexOf(nq), debut = Math.max(0, i - 40);
+        const extrait = document.createElement('span');
+        if (i >= 0) {
+          const mk = document.createElement('mark'); mk.textContent = t.slice(i, i + q.length);
+          extrait.append((debut ? '…' : '') + t.slice(debut, i), mk, t.slice(i + q.length, i + q.length + 80));
+        } else extrait.textContent = t.slice(0, 120);
+        const info = document.createElement('span'); info.className = 'conv-note';
+        info.textContent = `${m.auteur === 'vous' ? 'Vous' : m.nomAgent || nomsAgents.get(m.agent) || m.agent}, ${String(m.jour || '').toLocaleLowerCase('fr')} ${m.heure || ''}`.trim();
+        b.append(extrait, info);
+        b.addEventListener('click', () => allerAu(m.id));
+        resultats.appendChild(b);
+      }
+    }
+    barreRecherche.addEventListener('input', () => {
+      recherche = sansAccentsConv(barreRecherche.value.trim()); appliquerFiltres();
+      clearTimeout(minuterieRecherche); minuterieRecherche = setTimeout(chercherPartout, 250);
     });
-    barreRecherche.addEventListener('input', () => { recherche = sansAccentsConv(barreRecherche.value.trim()); appliquerFiltres(); });
     fil.addEventListener('scroll', majBas, { passive: true });
     boutonBas.addEventListener('click', () => { nonLus = 0; montrerVue('fil'); defiler(); majBas(); });
+    basFlottant.addEventListener('click', () => { nonLus = 0; collerEnBas = true; defiler(); majBas(); });
     conteneur.querySelector('[data-conv=galerie]').addEventListener('click', () => global.WilliamsUI?.ouvrirPartie('medias'));
     conteneur.querySelector('[data-conv=hors-ligne]').addEventListener('click', (ev) => {
       enLigne = !enLigne; ev.currentTarget.setAttribute('aria-pressed', String(!enLigne));
       ev.currentTarget.textContent = enLigne ? 'Liaison en ligne' : 'Hors ligne';
       apercu.textContent = enLigne ? 'La liaison simulée est rétablie.' : 'Liaison simulée coupée. Les messages ne partent pas.';
+      majBandeau();
     });
     const boutonRecevoir = conteneur.querySelector('[data-conv=recevoir]');
     const boutonHorsLigne = conteneur.querySelector('[data-conv=hors-ligne]');
@@ -865,7 +1083,7 @@
         const id = e.m?.id;
         const m = SOURCE.tousLesMessages().find((x) => x.id === id);
         if (!m) {
-          if (e.type === 'message' && e.emotion && e.m?.ts) appliquerEmotion({ id, ts: e.m.ts, emotion: e.emotion, geste: e.geste });
+          if (e.type === 'message' && e.emotion && e.m?.ts) { finAttente(); appliquerEmotion({ id, ts: e.m.ts, emotion: e.emotion, geste: e.geste }); }
           return;
         }
         const ancien = fil.querySelector(`[data-id="${CSS.escape(String(id))}"]`);
@@ -877,18 +1095,28 @@
           const ailleurs = !collerEnBas;
           afficherListe([m]); apparaitre(fil.querySelector(`[data-id="${CSS.escape(String(id))}"]`));
           if (recu && ailleurs) nonLus++;
-          if (recu) appliquerEmotion(m);
+          if (recu) { finAttente(); appliquerEmotion(m); }
         }
         afficherEpingles(); afficherPieces();
         // seul un message reçu, et nouveau, se signale : pas une mise à jour, pas l'écho d'un message envoyé
-        if (recu && !options.visible()) options.notifier?.(`Nouveau message de ${nomsAgents.get(m.agent) || m.agent}.`);
+        if (recu && !options.visible()) {
+          options.notifier?.(`Nouveau message de ${nomsAgents.get(m.agent) || m.agent}.`);
+          options.statut?.('nouveau', m.nomAgent || nomsAgents.get(m.agent) || m.agent);   // le dock dit qui a répondu
+        }
       } else if (e.type === 'historique') {
         const hauteur = fil.scrollHeight, haut = fil.scrollTop;
         fil.replaceChildren(); jourRendu = '';
         afficherListe(SOURCE.messages({ limite: Math.max(40, offsetAncien) }).reverse());
+        afficherEchecs();
         fil.scrollTop = haut + fil.scrollHeight - hauteur;
+        if (attenteHisto) {   // la réponse à une demande faite d'ici (pas l'historique envoyé à l'appairage)
+          attenteHisto = 0; clearTimeout(silenceHisto);
+          const n = Number(e.nombre) || 0;
+          if (n > 0) { remonter(); options.notifier?.(`${n} message${n > 1 ? 's' : ''} plus ancien${n > 1 ? 's' : ''} reçu${n > 1 ? 's' : ''} de votre téléphone.`); }
+          else { histoEpuise = Date.now(); options.notifier?.('Votre téléphone n’a pas d’autres messages de cette conversation à envoyer.'); }
+        }
       } else if (e.type === 'etat' || e.type === 'pret' || e.type === 'deconnecte') {
-        enLigne = SOURCE.etat().connecte || SOURCE.etat().rejeu;
+        enLigne = SOURCE.etat().connecte || SOURCE.etat().rejeu; majBandeau();
         boutonHorsLigne.textContent = SOURCE.etat().rejeu ? 'Conversation rejouée' : enLigne ? 'Liaison en ligne' : 'Hors ligne';
       } else if (e.type === 'piece') {
         // issue du sélecteur natif ouvert par choisirPieceReelle : pièce envoyée (la bulle arrive comme un message),
@@ -906,7 +1134,7 @@
       }
       majBas();
     }
-    majBas();
+    majBas(); majBandeau();
 
     global.Conversation.evenement = evenement;
     global.Conversation.selectionner = selectionner;
@@ -914,7 +1142,7 @@
     global.Conversation.recevoir = recevoir;
     global.Conversation.allerAu = allerAu;
     global.Conversation.ajouterEnvoye = ajouterEnvoye;
-    return { envoyer, piloter, selectionner, recevoir, ouvrirPiece, allerAu, rechercher: (q) => { barreRecherche.value = q; recherche = sansAccentsConv(q); appliquerFiltres(); } };
+    return { envoyer, piloter, selectionner, recevoir, ouvrirPiece, allerAu, rechercher: (q) => { barreRecherche.value = q; recherche = sansAccentsConv(q); appliquerFiltres(); chercherPartout(); } };
   }
 
   const sansAccentsConv = (t) => String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLocaleLowerCase('fr');

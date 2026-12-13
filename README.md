@@ -96,7 +96,7 @@ Aucun numéro n’est écrit dans le code. Dans l’onglet Appareils, vous saisi
 
 ### Télécharger
 
-Chaque version est publiée dans les [Releases](https://github.com/nyawuwe/williams/releases) avec son APK pour téléphone récent (arm64-v8a), `Williams-3.0.9.apk`, signée par l’auteur. Elle s’installe telle quelle, et chaque version s’installe par-dessus la précédente.
+Chaque version est publiée dans les [Releases](https://github.com/nyawuwe/williams/releases) avec son APK pour téléphone récent (arm64-v8a), `Williams-3.0.10.apk`, signée par l’auteur. Elle s’installe telle quelle, et chaque version s’installe par-dessus la précédente.
 
 ### Construire
 
@@ -104,7 +104,7 @@ Il faut Windows avec Git Bash, le SDK Android (build-tools 36.1.0, plateforme an
 
 ```bash
 cd mobile
-bash construire-2.sh 18 3.0.9
+bash construire-2.sh 19 3.0.10
 ```
 
 Les deux arguments sont le code et le nom de version, donnés pour chaque version dans le [journal des versions](CHANGELOG.md). Le script teste et compile le cœur Go, copie l’interface web de la racine dans l’application, compile le Java sans Gradle et aligne l’APK. La clé de signature (`mobile/cle/`) n’est jamais publiée : sans elle, le script s’arrête à la signature et laisse `mobile/build-2/livree/aligne.apk`, non signée. Signée avec une autre clé, une APK ne s’installe pas par-dessus celle des Releases.
@@ -125,6 +125,7 @@ La démonstration est un projet statique, sans framework et sans dépendance :
 | `source.js` | Accès unique aux données : simulées dans le navigateur, réelles dans l’application mobile |
 | `couronne.js` | Dock, couronne, navigation, panneaux et effets de verre |
 | `liquide.js` | Effet liquide partagé : pastilles qui glissent, boutons et panneaux qui rebondissent |
+| `poste.js` | Poste de l’application mobile : relevé, traitements, nettoyage, statistiques et réglages du PC relié |
 | `conversation.js` | Fil de messages, outils et point d’entrée des réponses |
 | `pilote.js` | Canal local facultatif pour piloter la démonstration |
 | `assets/` | Mascotte, bannière et images de démonstration |

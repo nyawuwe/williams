@@ -47,6 +47,7 @@ final class Lien {
 
     private static final String CANAL = "agents";
     private static final int NOTIF_SATURATION = 0x5A7;
+    private static final int NOTIF_SEUILS = 0x5A8;
     private static final int VEILLE = 1;
     private static Lien seul;
 
@@ -377,13 +378,7 @@ final class Lien {
      * déclaré. Rien si Faucon est à l'écran ou sans la permission de notifier ; vrai si la notification est partie.
      */
     boolean notifierSaturation(JSONObject s) {
-        if (s == null || visibles > 0) return false;
-        if (Build.VERSION.SDK_INT >= 33
-                && app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            return false;
-        }
-        NotificationManager nm = app.getSystemService(NotificationManager.class);
-        if (nm == null) return false;
+        if (s == null) return false;
         Double dans = StatutPc.num(s, "dans_s"), hausse = StatutPc.num(s, "hausse"), fenetre = StatutPc.num(s, "fenetre_s");
         long minutes = Math.max(1, Math.round((dans != null ? dans : 60) / 60));
         String quoi = "reservee".equals(s.optString("cible")) ? "la mémoire réservée atteindra sa limite"
@@ -391,7 +386,37 @@ final class Lien {
         String coupable = StatutPc.txt(s.opt("coupable"), 80);
         String qui = !coupable.isEmpty() && hausse != null && fenetre != null
                 ? " " + coupable + " a pris " + PcTexte.go(hausse) + " en " + Math.round(fenetre / 60) + PcTexte.NB + "min." : "";
-        String texte = "Au rythme actuel, " + quoi + "." + qui;
+        return notifierPc(NOTIF_SATURATION, "Saturation du PC dans ~" + minutes + PcTexte.NB + "min",
+                "Au rythme actuel, " + quoi + "." + qui);
+    }
+
+    /**
+     * Mesures du PC au-dessus des seuils réglés dans Williams (passerelle 3.0.10, /saturation) : processeur, mémoire,
+     * disque le plus plein. Mêmes conditions que la saturation ; vrai si la notification est partie.
+     */
+    boolean notifierSeuils(List<JSONObject> depasse) {
+        if (depasse.isEmpty()) return false;
+        StringBuilder texte = new StringBuilder();
+        for (JSONObject x : depasse) {
+            String m = x.optString("mesure");
+            String nom = "processeur".equals(m) ? "Processeur" : "memoire".equals(m) ? "Mémoire"
+                    : "Disque" + (StatutPc.txt(x.opt("lecteur"), 4).isEmpty() ? "" : " " + StatutPc.txt(x.opt("lecteur"), 4));
+            if (texte.length() > 0) texte.append(' ');
+            texte.append(nom).append(" à ").append(Math.round(x.optDouble("valeur"))).append(PcTexte.NB).append("% (seuil ")
+                    .append(x.optInt("seuil")).append(PcTexte.NB).append("%).");
+        }
+        return notifierPc(NOTIF_SEUILS, depasse.size() > 1 ? "Le PC dépasse ses seuils" : "Le PC dépasse un seuil", texte.toString());
+    }
+
+    /** Une alerte du PC sur le canal déjà déclaré. Rien si Williams est à l'écran ou sans la permission de notifier. */
+    private boolean notifierPc(int id, String titre, String texte) {
+        if (visibles > 0) return false;
+        if (Build.VERSION.SDK_INT >= 33
+                && app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            return false;
+        }
+        NotificationManager nm = app.getSystemService(NotificationManager.class);
+        if (nm == null) return false;
         Intent ouvrir = new Intent(app, Principal.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         PendingIntent toucher = PendingIntent.getActivity(app, 2, ouvrir,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
@@ -404,7 +429,7 @@ final class Lien {
         Notification n = new Notification.Builder(app, CANAL)
                 .setSmallIcon(R.drawable.ic_notif)
                 .setColor(Jetons.VERT)
-                .setContentTitle("Saturation du PC dans ~" + minutes + PcTexte.NB + "min")
+                .setContentTitle(titre)
                 .setContentText(texte)
                 .setStyle(new Notification.BigTextStyle().bigText(texte))
                 .setShowWhen(true)
@@ -414,7 +439,7 @@ final class Lien {
                 .setContentIntent(toucher)
                 .setAutoCancel(true)
                 .build();
-        nm.notify(NOTIF_SATURATION, n);
+        nm.notify(id, n);
         return true;
     }
 

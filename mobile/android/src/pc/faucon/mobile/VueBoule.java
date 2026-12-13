@@ -15,9 +15,13 @@ import android.widget.ImageView;
  * dessin que celui qu'il prend déjà dans la page quand un panneau s'ouvre, pas une imitation. Seule la lévitation
  * et la respiration sont animées ici, par ObjectAnimator sur une image fixe : rien à redessiner image par image.
  * « Réduire les animations » (ValueAnimator.areAnimatorsEnabled(), à partir de l'API 26) : immobile, endormi quand même.
+ * 3.0.10 : l'étoile du front et le halo, comme sur l'icône (essais/generer_boule.py). L'image fait HALO fois le
+ * diamètre de la boule : elle déborde de son cadre, qui ne la coupe pas, et la boule garde sa taille.
  */
 final class VueBoule {
     private VueBoule() {}
+
+    private static final float HALO = 2.3f;   // essais/generer_boule.py, COTE
 
     static View construire(Context c) {
         float dp = c.getResources().getDisplayMetrics().density;
@@ -46,7 +50,7 @@ final class VueBoule {
             });
         }
 
-        FrameLayout.LayoutParams lpBoule = new FrameLayout.LayoutParams((int) (rayon * 2), (int) (rayon * 2), Gravity.CENTER);
+        FrameLayout.LayoutParams lpBoule = new FrameLayout.LayoutParams((int) (rayon * 2 * HALO), (int) (rayon * 2 * HALO), Gravity.CENTER);
         FrameLayout cadre = new FrameLayout(c);
         cadre.setClipChildren(false);
         cadre.setClipToPadding(false);

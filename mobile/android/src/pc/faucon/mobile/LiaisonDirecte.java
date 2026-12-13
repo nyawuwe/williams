@@ -81,18 +81,45 @@ final class LiaisonDirecte {
         if (appaire() && !Lien.de(app).aLEcran()) {
             appeler("GET", "/saturation", null, (code, r) -> {
                 if (code == 200) saturation(r);
+                else depassesAvant.clear();  // un relevé manqué rompt la suite de deux
             });
+        } else {
+            depassesAvant.clear();  // deux relevés « de suite » ne se séparent pas d'un passage à l'écran
         }
         principal.postDelayed(veille, VEILLE);
     }
 
     /** Réponse de /saturation : une saturation prévue se notifie, alertes du PC actives, une fois par quart d'heure au plus. */
     void saturation(JSONObject etat) {
+        seuils(etat);
         JSONObject s = etat.optJSONObject("saturation");
         if (s == null || !etat.optBoolean("alertes", false)) return;
         long maintenant = System.currentTimeMillis();
         if (maintenant - derniereAlerte < ENTRE_ALERTES) return;
         if (Lien.de(app).notifierSaturation(s)) derniereAlerte = maintenant;
+    }
+
+    /** Mesures au-dessus d'un seuil au relevé précédent : une alerte de seuil en exige deux de suite (4 min). */
+    private final java.util.Set<String> depassesAvant = new java.util.HashSet<>();
+    private long derniereAlerteSeuil;
+
+    /** Seuils réglés dans Williams (passerelle 3.0.10) : mêmes conditions que la saturation, quart d'heure à part. */
+    private void seuils(JSONObject etat) {
+        org.json.JSONArray d = etat.optJSONArray("depassements");
+        java.util.Set<String> vus = new java.util.HashSet<>();
+        java.util.List<JSONObject> confirmes = new java.util.ArrayList<>();
+        for (int i = 0; d != null && i < d.length(); i++) {
+            JSONObject x = d.optJSONObject(i);
+            String m = x == null ? "" : x.optString("mesure");
+            if (!m.matches("processeur|memoire|stockage") || !vus.add(m)) continue;
+            if (depassesAvant.contains(m)) confirmes.add(x);
+        }
+        depassesAvant.clear();
+        depassesAvant.addAll(vus);
+        if (confirmes.isEmpty() || !etat.optBoolean("alertes", false)) return;
+        long maintenant = System.currentTimeMillis();
+        if (maintenant - derniereAlerteSeuil < ENTRE_ALERTES) return;
+        if (Lien.de(app).notifierSeuils(confirmes)) derniereAlerteSeuil = maintenant;
     }
 
     static LiaisonDirecte de(Context c) {
@@ -206,7 +233,7 @@ final class LiaisonDirecte {
                 r = json(rep);
             } catch (Direct.Envoyee e) {
                 r = Lien.erreur("POST".equals(methode) ? "le PC n'a pas répondu à temps ; l'action a peut-être été"
-                        + " faite : rafraîchis avant de recommencer" : message(e));
+                        + " faite : rafraîchissez avant de recommencer" : message(e));
             } catch (IOException e) {
                 r = Lien.erreur(message(e));
             }

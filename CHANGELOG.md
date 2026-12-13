@@ -4,6 +4,28 @@ Les versions de Williams pour Android, de la plus récente à la plus ancienne. 
 `v<version>` dans le dépôt et son APK signée dans les [Releases](https://github.com/nyawuwe/williams/releases).
 Le code de version Android croît d’une version à l’autre : c’est le premier argument de `mobile/construire-2.sh`.
 
+## 3.0.10 (13/12/2026, code de version 19)
+
+- Le Poste pilote le PC relié, en cinq vues : Relevé (état, ce qui consomme, onglets du navigateur, conseils,
+  disques, matériel, commandes), Traitements (la file du PC), Nettoyage (envoi à la corbeille confirmé),
+  Statistiques (journée, période, calendrier de 35 jours, export CSV) et Réglages du PC (alertes, démarrage, seuils,
+  liaison directe). Ce qui arrête, ferme ou supprime se confirme d’un second appui.
+- Six commandes du PC : verrouiller et mettre en veille (confirmés), volume, luminosité, ouverture d’un document
+  récent et seuils d’alerte de Williams. Tant que la passerelle du PC ne les connaît pas, la section le dit. Une
+  notification signale une mesure qui dépasse son seuil deux relevés de suite.
+- L’Accueil résume le PC et les réponses non lues sous Williams ; le dock dit qui vient de répondre.
+- Discussion : tout l’historique en remontant le fil, recherche dans tout l’historique, épinglés, envoi refusé
+  gardé avec Réessayer, bandeau hors ligne et bouton « Bas du fil », texte sélectionnable, « Part ainsi » avant
+  l’envoi.
+- Appairage : code de huit caractères avec compte à rebours, « Copier le code et ouvrir WhatsApp », et nouveau code
+  demandé seul avant l’expiration, pour le numéro saisi.
+- Médias rangés par mois, visages des agents et leurs sujets, transfert d’un vocal ou d’un autocollant sans
+  commentaire.
+- Au téléphone, Williams en grand en tête des Réglages ; la boule du chargement prend l’étoile et le halo.
+- « Pensif » rejoint les sentiments : après un envoi, Williams réfléchit jusqu’à la réponse.
+- Émotion : un message tapé depuis un autre appareil, qui cite et finit par une ligne d’émotion, n’est plus
+  attribué au poste ; « ravie », « joyeux » et « neutre » sont reconnus.
+
 ## 3.0.9 (13/12/2026, code de version 18)
 
 - Au téléphone, la discussion va d’un bord à l’autre de l’écran : bulles et champ de saisie à 6 px du bord. Le

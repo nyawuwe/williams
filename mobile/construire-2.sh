@@ -3,7 +3,10 @@
 #   bash construire-2.sh <code de version> <nom de version>          APK livrée : arm64-v8a, signée par cle/
 #        sans cle/ (jamais dans le dépôt), le script s'arrête à la signature : build-2/livree/aligne.apk, non signée
 #   bash construire-2.sh <code> <nom> essai                          APK d'essai pour l'émulateur : x86_64,
-#        débogable, signée d'une clé jetable ; ne s'installe jamais sur le téléphone (clé différente)
+#        débogable, signée d'une clé jetable ; ne s'installe jamais sur le téléphone (clé différente).
+#        CLE_ESSAI=<dossier> pour prendre la clé jetable ailleurs que dans build-2/cle-jetable.
+#   bash construire-2.sh <code> <nom> nonsignee                      APK livrable non signée : arm64-v8a, s'arrête
+#        à build-2/nonsignee/aligne.apk ; la clé de l'auteur (cle/) n'est jamais lue
 set -euo pipefail
 ICI="$(cd "$(dirname "$0")" && pwd -W)"
 CODE="${1:?code de version, par exemple 2}"
@@ -55,10 +58,14 @@ mkdir -p "$B/natif/lib/$ABI"
 cp "$B/aar/jni/$ABI/libgojni.so" "$B/natif/lib/$ABI/"
 (cd "$B/natif" && "$BT/aapt" add "$B/base.apk" "lib/$ABI/libgojni.so" >/dev/null)
 "$BT/zipalign" -f -p 4 "$B/base.apk" "$B/aligne.apk"
+if [ "$ESSAI" = nonsignee ]; then
+  echo "alignée, non signée : $B/aligne.apk ($(stat -c %s "$B/aligne.apk") octets)"
+  exit 0
+fi
 
 # 5. signature
 if [ "$ESSAI" = essai ]; then
-  CLE="$ICI/build-2/cle-jetable"; mkdir -p "$CLE"   # gardée d'une construction d'essai à l'autre
+  CLE="${CLE_ESSAI:-$ICI/build-2/cle-jetable}"; mkdir -p "$CLE"   # gardée d'une construction d'essai à l'autre
   [ -f "$CLE/essai.jks" ] || keytool -genkeypair -keystore "$CLE/essai.jks" -storetype PKCS12 -alias essai -keyalg RSA \
     -keysize 2048 -validity 30 -dname "CN=Faucon essai" -storepass essai-jetable >/dev/null 2>&1
   SORTIE="$ICI/build-2/Williams-$NOM-essai.apk"

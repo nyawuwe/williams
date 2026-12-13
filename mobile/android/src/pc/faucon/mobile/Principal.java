@@ -137,6 +137,7 @@ public final class Principal extends Activity implements Lien.Ecouteur {
         colonne.addView(reessayer, lpBouton);
         FrameLayout page = new FrameLayout(this);
         page.setBackgroundColor(Color.WHITE);
+        page.setClipChildren(false);   // le halo de la boule déborde de sa colonne
         page.addView(colonne, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         return page;
@@ -445,9 +446,14 @@ public final class Principal extends Activity implements Lien.Ecouteur {
     }
 
     void exporterJson(String json) {
-        exportJson = json;
+        exporter(json, "application/json", "releve-poste.json");
+    }
+
+    /** Enregistre un texte (relevé JSON, statistiques CSV) là où l'utilisateur le choisit, par le sélecteur du système. */
+    void exporter(String texte, String mime, String nom) {
+        exportJson = texte;
         Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("application/json").putExtra(Intent.EXTRA_TITLE, "releve-poste.json");
+                .setType(mime).putExtra(Intent.EXTRA_TITLE, nom);
         try { startActivityForResult(i, EXPORT_JSON); }
         catch (ActivityNotFoundException e) { Vues.dire(this, "Impossible d'ouvrir le sélecteur d'enregistrement."); }
     }
@@ -457,9 +463,9 @@ public final class Principal extends Activity implements Lien.Ecouteur {
             if (out == null) throw new IOException("sortie absente");
             out.write(json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             out.flush();
-            Vues.dire(this, "Relevé enregistré.");
+            Vues.dire(this, "Fichier enregistré.");
         } catch (IOException | SecurityException e) {
-            Vues.dire(this, "Le relevé n'a pas pu être enregistré.");
+            Vues.dire(this, "Le fichier n'a pas pu être enregistré.");
         }
     }
 

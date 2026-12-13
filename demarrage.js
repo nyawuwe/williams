@@ -77,13 +77,15 @@
     colere: ['En colère', { pal: PAL.colere, flux: 1.5, lum: 0.96, pL: 78, pD: 1, fl: 1, bs: 20, bw: 0.9, br: 0.55, bz: 0.9, po: 0.75, pau: 0.52, pente: -0.55, ex: 1.45, ey: 0.72, ta: -0.1, ro: 0.04 }],
     abattu: ['Abattu', { pal: PAL.abattu, flux: 0.25, lum: 0.86, po: 0.8, co: 1.8, pau: 0.53, pente: 0.45, ex: 0.95, ta: -0.2, ro: 0.06, dy: 10, oy: 6, affaisse: 1 }],
     ravi: ['Ravi', { pal: PAL.ravi, flux: 1.1, lum: 1.05, pL: 24, pD: 0.9, pC: 1, bs: 5, bw: 0.5, po: 0.3, so: 0.9, ex: 1.42, ey: 1.0, ta: 0.06, ro: 0.05 }],
+    // 3.0.10 : Pensif rejoint la liste (et la consigne des agents) : les couleurs de Calme, la tête qui se tourne,
+    // le regard ailleurs et le logo du front qui s'anime, comme pendant la réflexion
+    pensif: ['Pensif', { pal: PAL.calme, mel: 0, flux: 0.5, pL: 7, pD: 0.6, bs: 4.5, bw: 0.45, po: 0.12, lg: 1, pau: 0.18, la: 0.24, ta: 0.17, ro: -0.1, ox: 12, oy: -10, suivi: 0.3, pensif: 1 }],
   };
-  // anciens noms, toujours acceptés par le pilotage ; pensif : les couleurs d'origine et le logo qui s'anime
+  // anciens noms, toujours acceptés par le pilotage
   EMOTIONS.neutre = ['Calme', EMOTIONS.calme[1]];
   EMOTIONS.joyeux = ['Ravi', EMOTIONS.ravi[1]];
   EMOTIONS.triste = ['Abattu', EMOTIONS.abattu[1]];
-  EMOTIONS.pensif = ['Calme', { ...EMOTIONS.calme[1], balance: 0, pau: 0.18, la: 0.24, ta: 0.17, ro: -0.1, ox: 12, oy: -10, suivi: 0.3, pensif: 1 }];
-  const BOUTON = { neutre: 'calme', joyeux: 'ravi', triste: 'abattu', pensif: 'calme' };
+  const BOUTON = { neutre: 'calme', joyeux: 'ravi', triste: 'abattu' };
   // actions : durée (s) et écarts ajoutés au sentiment courant selon l'avancement u (0 à 1) et l'enveloppe e
   const ACTIONS = {
     saluer: ['Saluer', 1.6, (u, e) => ({ so: 0.9 * e, ro: 0.16 * e, la: 0.06 * e, ta: -0.14 * Math.sin(Math.PI * u) ** 2 })],
@@ -99,9 +101,16 @@
   const etatE = { ...NEUTRE, ...EMOTIONS.calme[1] }; delete etatE.pal;
   const palE = PAL.calme.flat();
   let passageE = null;   // { de, palDe, t0 } : transition de sentiment en cours
-  let reflechirDebut = -1, reflechirDuree = 3400;
-  function reflechir(secondes = 3.4) {
+  // tenir (3.0.10) : la réflexion monte puis tient, jusqu'à reflechir(0), qui la fait retomber ; dans l'application,
+  // Williams réfléchit ainsi entre l'envoi d'un message et la réponse de l'agent
+  let reflechirDebut = -1, reflechirDuree = 3400, reflechirTenu = false;
+  function reflechir(secondes = 3.4, tenir = false) {
+    if (secondes === 0) {
+      if (reflechirDebut >= 0) { reflechirTenu = false; reflechirDebut = Math.min(reflechirDebut, maintenantPage() - 0.86 * reflechirDuree); }
+      return;
+    }
     reflechirDuree = Math.max(1, Math.min(10, Number(secondes) || 3.4)) * 1000;
+    reflechirTenu = Boolean(tenir);
     reflechirDebut = maintenantPage();
   }
 
@@ -114,7 +123,7 @@
     ['taille', 'Taille', 40, 160, 100], ['lEyeBlink', 'Paupière droite', 0, 100, 0], ['rEyeBlink', 'Paupière gauche', 0, 100, 0],
     ['smileEyes', 'Sourire des yeux', 0, 100, 0], ['glow', 'Halo', 0, 100, 75], ['glowWidth', 'Largeur du halo', 0, 100, 50],
   ];
-  const teinte = (c) => c === 'calme' ? 'linear-gradient(160deg, #e9567d, #f59a3d 45%, #f6d63e 60%, #9b8ad8)'
+  const teinte = (c) => c === 'calme' || c === 'pensif' ? 'linear-gradient(160deg, #e9567d, #f59a3d 45%, #f6d63e 60%, #9b8ad8)'
     : `linear-gradient(140deg, ${PAL[c].map((v) => `rgb(${v.map((x) => Math.round(x * 255)).join(',')})`).join(', ')})`;
   corpsR.innerHTML = '<div class="grille grille-3">' +
     // interrupteur « Émotion » (3.0.9), en tête des Réglages et dans l'application seulement : la démo du site
@@ -123,7 +132,7 @@
       '<label class="case"><input type="checkbox" id="emotion" role="switch" checked><span>Émotion</span></label>' +
       '<p class="note">Demande aux agents une émotion et un geste à la fin de leur réponse.</p></section>' : '') +
     '<section class="bloc"><h3>Sentiment</h3><div class="choix">' +
-    ['calme', 'chaleureux', 'ecoute', 'curieux', 'surpris', 'colere', 'abattu', 'ravi'].map((c) =>
+    ['calme', 'chaleureux', 'ecoute', 'curieux', 'surpris', 'colere', 'abattu', 'ravi', 'pensif'].map((c) =>
       `<button type="button" data-emotion="${c}" aria-pressed="${c === (BOUTON[emotion] || emotion)}"><i class="teinte" style="background:${teinte(c)}" aria-hidden="true"></i>${EMOTIONS[c][0]}</button>`
     ).join('') + '</div><p class="note">Le sentiment change aussi de lui-même pendant la discussion.</p></section>' +
     '<section class="bloc"><h3>Gestes</h3><div class="choix">' +
@@ -298,7 +307,7 @@
     // le haut ; le buste reste entier. Mouvement réduit : seule la couleur glisse vers celle de Curieux, puis revient.
     let pal = palE;
     if (reflechirDebut >= 0) {
-      const u = (maintenant - reflechirDebut) / reflechirDuree;
+      const u = reflechirTenu ? Math.min(0.5, (maintenant - reflechirDebut) / reflechirDuree) : (maintenant - reflechirDebut) / reflechirDuree;
       if (u >= 1) reflechirDebut = -1;
       else {
         const r = lisse(0, 0.14, u) * (1 - lisse(0.86, 1, u));
@@ -331,9 +340,12 @@
     if (scene && aP > 0) {
       // en grand dans la place libre : les épaules y tiennent (832 de large, un peu de marge), la crête reste à
       // 40 px du haut, le buste repose en bas de l'écran comme au repos sur l'ordinateur (le dock est caché)
+      // Téléphone (scene.h) : la bande au-dessus des Réglages ; de la crête au haut des épaules (134 à 860) y tient,
+      // le reste du buste passe derrière le verre du panneau
       const L = scene.x * dpr, R = (scene.x + scene.w) * dpr;
-      const sA = Math.max(0.05, Math.min((R - L) / 900, (H - 40 * dpr) / 960)) * val('taille') / 100 * respiration;
-      s0 += (sA - s0) * aP; ty0 += (H - 1080 * sA - ty0) * aP; cx0 += ((L + R) / 2 - cx0) * aP;
+      const sA = Math.max(0.05, scene.h ? Math.min((R - L) / 900, scene.h * dpr / 726) : Math.min((R - L) / 900, (H - 40 * dpr) / 960)) * val('taille') / 100 * respiration;
+      const tyA = scene.h ? (scene.y + 8) * dpr - 134 * sA : H - 1080 * sA;
+      s0 += (sA - s0) * aP; ty0 += (tyA - ty0) * aP; cx0 += ((L + R) / 2 - cx0) * aP;
     }
     ty0 += x.affaisse * 24 * s0;   // Abattu : tête et épaules s'enfoncent
     ty0 = Math.max(ty0, 14 * dpr - (134 - Math.max(0, x.pL)) * s0);   // une crête ou des flammes restent dans l'écran

@@ -56,8 +56,24 @@ public final class PontWilliams {
      * peut pas en fabriquer. Défense en profondeur, derrière l'échappement des données et la politique de contenu.
      */
     private static final Set<String> SUR_GESTE = new HashSet<>(Arrays.asList("envoyer", "choisirPiece", "reagir",
-            "transferer", "lierPoste", "oublierPoste", "appairer", "oublierAppareil", "actionPoste",
-            "exporterPoste", "ouvrirLien", "copier", "commencerVocal"));
+            "transferer", "lierPoste", "oublierPoste", "appairer", "oublierAppareil", "agirPoste", "demanderReleve",
+            "connexionPermanente", "exporterPoste", "exporterStats", "ouvrirLien", "copier", "commencerVocal", "historique",
+            "ouvrirWhatsapp"));
+    /**
+     * Ce que la page peut demander au poste, rien d'autre : les routes de la passerelle que Faucon 2.4.1 appelait
+     * (OngletPc, Panneaux), paramètres compris. Lectures d'abord, puis actions (POST, après un geste).
+     */
+    private static final java.util.regex.Pattern LECTURES = java.util.regex.Pattern.compile("/api/status|/api/file"
+            + "|/api/nettoyage|/api/stats/bilan|/etat|/saturation|/poste/commandes|/poste/fichiers|/api/group\\?key=[A-Za-z0-9%._~-]{1,600}"
+            + "|/api/file/journal\\?id=[0-9a-f]{8}|/api/stats/day\\?date=\\d{4}-\\d{2}-\\d{2}"
+            + "|/api/stats/range\\?from=\\d{1,12}&to=\\d{1,12}|/api/stats/calendrier\\?jours=\\d{1,3}"
+            + "|/api/stats/app\\?key=[A-Za-z0-9%._~-]{1,600}&from=\\d{1,12}&to=\\d{1,12}");
+    private static final Set<String> ACTIONS = new HashSet<>(Arrays.asList("/api/action", "/api/settings",
+            "/api/file/action", "/api/file/reglages", "/api/file/ajouter", "/api/nettoyage/analyser",
+            "/api/nettoyage/supprimer", "/api/chrome/commande", "/alertes/suspendre", "/alertes/reprendre",
+            // commandes du poste, passerelle 3.0.10 : verrouiller et veille exigent en plus { confirme: true }
+            "/poste/verrouiller", "/poste/veille", "/poste/volume", "/poste/luminosite", "/poste/ouvrir", "/poste/seuils"));
+    private static final long ATTENTE_LIEN = 180_000L;
     private static final long GESTE_MS = 3000;
     private final Principal activite;
     private final Lien lien;
@@ -70,8 +86,14 @@ public final class PontWilliams {
     private final ExecutorService reseau = Executors.newSingleThreadExecutor();
     private final AtomicBoolean releveEnCours = new AtomicBoolean();
     private final Map<String, JSONObject> bruts = new LinkedHashMap<>();
-    private volatile long attenteLien;
-    private volatile JSONObject dernierStatut, posteConnu, piecePendante;
+    private volatile long attenteLien, demandeReleve, apercuEcrit;
+    /** Code d'appairage en cours (3.0.10) : son échéance, et combien de fois il a été renouvelé sans être saisi. */
+    private volatile long codeExpire;
+    private volatile int renouvellements;
+    private volatile String numeroCode = "";   // numéro saisi au dernier « Obtenir un code », repris par les renouvellements
+    private volatile boolean codeCoupe;
+    private volatile String etapeLien = "";
+    private volatile JSONObject dernierStatut, posteConnu, piecePendante, apercuPc, statsBrutes;
     private volatile long dernierGeste = Long.MIN_VALUE / 2;
 
     PontWilliams(Principal activite, Lien lien) {
@@ -82,6 +104,12 @@ public final class PontWilliams {
         this.prefs = activite.getSharedPreferences("williams", android.content.Context.MODE_PRIVATE);
         // la liaison a changé : la page relit l'état connu, sans nouvel appel au poste (sinon chaque appel en relance un)
         this.direct.surChangement = () -> activite.runOnUiThread(this::signalerPoste);
+        // comme la 2.4.1 : le dernier relevé gardé sur le téléphone s'affiche dès l'ouverture, avant tout réseau
+        Apercu.lirePc(activite, env -> {
+            if (env == null || env.optJSONObject("doc") == null) return;
+            apercuPc = env;
+            if (posteConnu == null) rafraichirPoste();
+        });
     }
 
     /** Un vrai geste de l'utilisateur vient d'avoir lieu (appelé par Principal, jamais par la page). */
@@ -124,17 +152,29 @@ public final class PontWilliams {
                 case "copier": return copier(p).toString();
                 case "ouvrirLien": return ouvrirLien(p).toString();
                 case "appairer": return appairer(p).toString();
+                case "renouvelerCode": return renouvelerCode().toString();
+                case "ouvrirWhatsapp": return ouvrirWhatsapp(p).toString();
                 case "oublierAppareil": return oublierAppareil().toString();
                 case "lierPoste": return lierPoste().toString();
                 case "oublierPoste": return oublierPoste().toString();
                 case "poste": return poste().toString();
                 case "actualiserPoste": rafraichirPoste(); return poste().toString();
-                case "actionPoste": {
-                    String r = actionPoste(p).toString();
-                    rafraichirPoste();
-                    return r;
+                case "lirePoste": return appelPoste(p, false).toString();
+                case "agirPoste": return appelPoste(p, true).toString();
+                case "demanderReleve": return demanderReleve().toString();
+                case "connexionPermanente": {
+                    if (p.has("valeur")) lien.permanent(p.optBoolean("valeur"));
+                    return new JSONObject().put("permanent", lien.permanent()).toString();
                 }
                 case "exporterPoste": return exporterPoste().toString();
+                case "exporterStats": return exporterStats(p).toString();
+                case "historique": return historique().toString();
+                case "apercuEnvoi": {   // 3.0.10 : « Part ainsi », ce que l'envoi ajoutera au texte (préfixe, consigne d'émotion)
+                    String dest = p.optString("destinataire"), texte = p.optString("texte");
+                    String tout = Emotion.composer(prefixe(dest), texte, emotionActive());
+                    String consigne = tout.endsWith("\n" + Emotion.CONSIGNE) ? Emotion.CONSIGNE : "";
+                    return new JSONObject().put("prefixe", prefixe(dest)).put("consigne", consigne).toString();
+                }
                 default: return Lien.erreur("Action inconnue.").toString();
             }
         } catch (Exception e) {
@@ -222,10 +262,14 @@ public final class PontWilliams {
             String sujet = "Échange général";
             if (!e.sujets.isEmpty()) sujet = e.sujets.get(0).nom;
             String etat = e.actif() ? "occupe" : "repos";
+            // 3.0.10, comme l'équipage de la 2.4.1 : les sujets de chaque agent, du plus récent, 30 au plus
+            JSONArray sujets = new JSONArray();
+            for (Agents.SujetAgent s : e.sujets.subList(0, Math.min(30, e.sujets.size())))
+                sujets.put(new JSONObject().put("nom", s.nom).put("nb", s.nb).put("dernier", s.dernier));
             sortie.put(new JSONObject().put("id", e.id).put("nom", "kevin".equals(e.id) ? "Moi" : e.nom)
                     .put("famille", e.famille).put("groupe", Agents.groupeFamille(e.famille, null))
                     .put("etat", etat).put("activite", activite).put("sujet", sujet)
-                    .put("nonLus", equipage.nonLus(e.id, tous)).put("dernier", e.dernier));
+                    .put("nonLus", equipage.nonLus(e.id, tous)).put("dernier", e.dernier).put("sujets", sujets));
         }
         return new JSONObject().put("agents", sortie);
     }
@@ -482,6 +526,9 @@ public final class PontWilliams {
         if (!prefixe.isEmpty() && !prefixe.endsWith(" ")) prefixe += " : ";
         JSONObject brut = bruts.get(p.optString("id"));
         if (brut == null) throw new IllegalStateException("Message introuvable.");
+        // comme la 2.4.1 : un vocal ou un autocollant part seul, sans préfixe ni commentaire (la page le dit)
+        String type = brut.optString("type", "texte");
+        if ("audio".equals(type) || "sticker".equals(type)) prefixe = "";
         // 3.0.9 : la consigne et la ligne d'émotion ne partent pas avec le transfert, même suivies d'un saut de ligne
         // (Emotion.retirer ignore les blancs de fin) ; le cœur vérifie que ce texte est un début du texte d'origine
         return messageEnvoye(Coeur.transferer(p.optString("id"), prefixe, Emotion.retirer(brut.optString("texte", ""))));
@@ -503,7 +550,7 @@ public final class PontWilliams {
 
     private JSONObject preference(JSONObject p) throws JSONException {
         String nom = p.optString("nom");
-        if (!nom.equals("destinataire") && !nom.equals("numero_appairage") && !nom.equals("garde_envois") && !nom.equals("emotion") && !nom.startsWith("brouillon_")) throw new IllegalStateException("Préférence inconnue.");
+        if (!nom.equals("destinataire") && !nom.equals("numero_appairage") && !nom.equals("garde_envois") && !nom.equals("emotion") && !nom.equals("envois_echec") && !nom.startsWith("brouillon_")) throw new IllegalStateException("Préférence inconnue.");
         if (p.has("valeur")) {
             String valeur = p.optString("valeur");
             if (valeur.length() > 20000) throw new IllegalStateException("Brouillon trop long.");
@@ -563,10 +610,56 @@ public final class PontWilliams {
         if (lien.rejeu()) throw new IllegalStateException("L'appairage est désactivé pendant le rejeu.");
         String numero = p.optString("numero").trim();
         if (numero.isEmpty()) throw new IllegalStateException("Saisissez votre numéro WhatsApp, indicatif du pays compris.");
+        numeroCode = numero;
+        renouvellements = 0;
+        return demanderCode();
+    }
+
+    private JSONObject demanderCode() throws JSONException {
         activite.runOnUiThread(() -> Liaison.lancer(activite, Liaison.APPAIRAGE));
-        JSONObject r = Lien.lire(Coeur.appairer(numero));
-        if (r.optString("code").isEmpty()) activite.runOnUiThread(() -> Liaison.arreter(activite));
+        JSONObject r = Lien.lire(Coeur.appairer(numeroCode));
+        codeCoupe = false;
+        if (r.optString("code").isEmpty()) {
+            codeExpire = 0;
+            activite.runOnUiThread(() -> Liaison.arreter(activite));
+        } else codeExpire = r.optLong("expire", System.currentTimeMillis() + 160_000L);
         return r;
+    }
+
+    /**
+     * Comme la 2.4.1 : un code qui arrive à expiration sans avoir été saisi est remplacé, six fois au plus. Sans geste
+     * (la page le demande seule), donc seulement pour un code déjà obtenu d'un geste, dans ses quinze dernières
+     * secondes ou après une coupure annoncée par le cœur.
+     */
+    private JSONObject renouvelerCode() throws JSONException {
+        long reste = codeExpire - System.currentTimeMillis();
+        if (lien.rejeu() || codeExpire == 0 || lien.appaire() || (reste > 15_000 && !codeCoupe)) {
+            throw new IllegalStateException("Aucun code à renouveler.");
+        }
+        if (renouvellements >= 6) {
+            codeExpire = 0;
+            activite.runOnUiThread(() -> Liaison.arreter(activite));
+            throw new IllegalStateException("Le code a été renouvelé plusieurs fois sans être saisi.");
+        }
+        renouvellements++;
+        return demanderCode();
+    }
+
+    /** « Copier le code et ouvrir WhatsApp » (2.4.1) : le code dans le presse-papiers, puis WhatsApp. */
+    private JSONObject ouvrirWhatsapp(JSONObject p) {
+        String code = p.optString("code").replaceAll("[^A-Za-z0-9]", "");
+        if (!code.matches("[A-Za-z0-9]{4,12}")) throw new IllegalStateException("Aucun code à copier.");
+        PackageManager pm = activite.getPackageManager();
+        Intent wa = pm.getLaunchIntentForPackage("com.whatsapp");
+        if (wa == null) wa = pm.getLaunchIntentForPackage("com.whatsapp.w4b");
+        final Intent ouvrir = wa;
+        activite.runOnUiThread(() -> {
+            ClipboardManager c = activite.getSystemService(ClipboardManager.class);
+            if (c != null) c.setPrimaryClip(ClipData.newPlainText("Code Williams", code));
+            if (ouvrir != null) activite.startActivity(ouvrir);
+        });
+        if (wa == null) throw new IllegalStateException("Code copié, mais WhatsApp n'est pas installé sur ce téléphone.");
+        return new JSONObject();
     }
 
     private JSONObject oublierAppareil() throws JSONException {
@@ -582,7 +675,73 @@ public final class PontWilliams {
         verifierEnvoi();
         JSONObject r = messageEnvoye(Coeur.envoyer("faucon lien", ""));
         attenteLien = System.currentTimeMillis();
+        etapeLien = "Demande envoyée à " + Vues.heure(attenteLien) + ". Le poste répond en général en moins d'une minute.";
         return r;
+    }
+
+    /** « Rafraîchir » sans liaison directe : « faucon json », et le répondeur du poste renvoie son relevé. */
+    private JSONObject demanderReleve() throws JSONException {
+        verifierEnvoi();
+        JSONObject r = messageEnvoye(Coeur.envoyer("faucon json", ""));
+        demandeReleve = System.currentTimeMillis();
+        return r;
+    }
+
+    /**
+     * Une route de la passerelle, sans attendre : la page reçoit la réponse par l'événement « posteReponse » (son
+     * jeton, le code HTTP, la réponse). Une action réussie relance un relevé, comme la 2.4.1 (sonderBientot).
+     */
+    private JSONObject appelPoste(JSONObject p, boolean action) throws JSONException {
+        String chemin = p.optString("chemin"), jeton = p.optString("jeton");
+        if (!jeton.matches("[a-z0-9]{1,24}")) throw new IllegalStateException("Demande au poste mal formée.");
+        if (action ? !ACTIONS.contains(chemin) : !LECTURES.matcher(chemin).matches()) {
+            throw new IllegalStateException("Cette demande au poste n'est pas permise.");
+        }
+        if (lien.rejeu()) throw new IllegalStateException("Mode essai : aucune demande ne part vers le poste.");
+        if (!direct.appaire()) throw new IllegalStateException("Le poste n'est pas lié en direct.");
+        JSONObject corps = action ? p.optJSONObject("corps") : null;
+        if (action && corps == null) corps = new JSONObject();
+        final JSONObject envoi = corps;
+        activite.runOnUiThread(() -> direct.appeler(action ? "POST" : "GET", chemin, envoi, (code, r) -> {
+            try {
+                if (code == 200 && r != null && chemin.matches("/api/stats/(day|range).*")) {
+                    statsBrutes = new JSONObject(r.toString()).put("_nom", chemin.startsWith("/api/stats/day")
+                            ? "faucon-journee-" + chemin.substring(chemin.indexOf('=') + 1) + ".csv"
+                            : "faucon-periode-" + new SimpleDateFormat("yyyy-MM-dd", Locale.FRANCE).format(new Date()) + ".csv");
+                }
+                activite.transmettre(new JSONObject().put("type", "posteReponse").put("jeton", jeton).put("code", code)
+                        .put("r", r != null ? r : new JSONObject()).put("forme", forme(chemin, code, r)));
+            } catch (JSONException ignored) { }
+            if (action && code == 200) rafraichirPoste();
+        }));
+        return new JSONObject().put("jeton", jeton);
+    }
+
+    /** Les statistiques mises en forme comme la 2.4.1 les affichait (StatutPc), à côté de la réponse brute. */
+    private static Object forme(String chemin, int code, JSONObject r) {
+        if (code != 200 || r == null || r.has("erreur")) return JSONObject.NULL;
+        try {
+            if (chemin.startsWith("/api/stats/day")) return StatutPc.jour(r);
+            if (chemin.startsWith("/api/stats/range")) return StatutPc.periode(r);
+            if (chemin.startsWith("/api/stats/calendrier")) return StatutPc.calendrier(r);
+            if (chemin.equals("/api/stats/bilan")) {
+                return new JSONObject().put("bilan", StatutPc.bilan(r)).put("resume", StatutPc.resumeStats(r.optJSONObject("summary")));
+            }
+        } catch (JSONException | RuntimeException e) {
+            return JSONObject.NULL;
+        }
+        return JSONObject.NULL;
+    }
+
+    /** Les dernières statistiques lues (journée ou période), en CSV comme Faucon PC les exporte. */
+    private JSONObject exporterStats(JSONObject p) {
+        JSONObject d = statsBrutes;
+        JSONObject series = d != null ? d.optJSONObject("series") : null;
+        JSONArray t = series != null ? series.optJSONArray("t") : null;
+        if (t == null || t.length() == 0) throw new IllegalStateException("Rien à exporter pour cette période.");
+        String texte = StatutPc.csv(d, java.util.TimeZone.getDefault()), nom = d.optString("_nom", "faucon.csv");
+        activite.runOnUiThread(() -> activite.exporter(texte, "text/csv", nom));
+        return new JSONObject();
     }
 
     private JSONObject oublierPoste() throws JSONException {
@@ -594,10 +753,17 @@ public final class PontWilliams {
     /** Fil principal. La page relit ensuite par requete(), qui passe derrière ce qui est mis en file ici. */
     void evenement(JSONObject e) {
         String type = e.optString("type");
+        if ("appairage_echec".equals(type)) {
+            String raison = e.optString("raison");
+            if ("expire".equals(raison) || "coupure".equals(raison)) codeCoupe = true; else codeExpire = 0;
+        }
+        if ("appaire".equals(type)) codeExpire = 0;
         if ("deconnecte".equals(type)) {
             execution.execute(() -> { bruts.clear(); equipage.vider(); });
             Apercu.effacerTout(activite);   // comme la 2.4.1 : plus rien de la conversation ne reste sur le téléphone
+            prefs.edit().remove("envois_echec").apply();
             posteConnu = null;
+            apercuPc = null;
             dernierStatut = null;
         }
         if ("message".equals(type) || "maj".equals(type)) {
@@ -613,13 +779,7 @@ public final class PontWilliams {
                 }
             }
             if (j != null && Agents.donneesPc(j) && !direct.appaire()) rafraichirPoste();
-            if (j != null && attenteLien > 0) {
-                String[] l = Direct.lireLien(j.optString("texte"));
-                if (l != null) {
-                    attenteLien = 0;
-                    direct.appairer(l, (code, r) -> rafraichirPoste());
-                }
-            }
+            if (j != null && attenteLien > 0 && j.optLong("ts") >= attenteLien - 5_000) lienRecu(j);
         }
         if ("historique".equals(type)) {
             execution.execute(() -> {
@@ -628,6 +788,39 @@ public final class PontWilliams {
             });
         }
         activite.transmettre(e);
+    }
+
+    /**
+     * 3.0.10 : tout le fil gardé ici est affiché ; le téléphone de Kevin envoie les 100 messages qui précèdent le plus
+     * ancien (Coeur.historique, comme Conversation.chargerAnciens de la 2.4.1). La réponse arrive en évènement
+     * « historique » ({ nombre }), ou jamais si le téléphone est éteint.
+     */
+    private JSONObject historique() throws JSONException {
+        if (lien.rejeu()) throw new IllegalStateException("Mode essai : le téléphone n'est pas sollicité.");
+        return Lien.lire(Coeur.historique(100));
+    }
+
+    /** Pendant l'attente seulement : le code « Faucon lien » du poste, ou son refus (Tailscale, passerelle). */
+    private void lienRecu(JSONObject j) {
+        String[] l = Direct.lireLien(j.optString("texte"));
+        if (l == null) {
+            Agents.Msg m = Agents.seul(j);
+            if (!m.humain() && (m.corps.contains("Tailscale") || m.corps.contains("passerelle"))) {
+                attenteLien = 0;
+                etapeLien = "Le poste répond : " + StatutPc.txt(m.corps, 300);
+                signalerPoste();
+            }
+            return;
+        }
+        attenteLien = 0;
+        etapeLien = "Code reçu. Liaison avec " + l[0] + "...";
+        signalerPoste();
+        direct.appairer(l, (code, r) -> {
+            if (code == 200) etapeLien = "Liaison faite avec " + direct.nomPc() + ". Le poste est suivi en direct.";
+            else if (code == 0) etapeLien = "Le poste n'a pas pu être joint : " + Lien.quelleErreur(r) + ".";
+            else etapeLien = "Le poste refuse la liaison (" + code + ") : " + Lien.quelleErreur(r) + ".";
+            rafraichirPoste();
+        });
     }
 
     private void signalerPoste() {
@@ -678,12 +871,20 @@ public final class PontWilliams {
     /** Sans réseau : le dernier état relevé, ou un poste non relié, avec l'état présent de la liaison. */
     private JSONObject poste() throws JSONException {
         JSONObject connu = posteConnu;
-        if (connu == null) return posteVide();
-        return new JSONObject(connu.toString()).put("liaison", liaison());
+        JSONObject out = connu == null ? posteVide() : new JSONObject(connu.toString());
+        long d = demandeReleve;
+        return out.put("liaison", liaison()).put("demande", d).put("maintenant", System.currentTimeMillis());
     }
 
     private JSONObject liaison() throws JSONException {
-        return new JSONObject().put("appaire", direct.appaire()).put("repond", direct.repond()).put("nom", direct.nomPc());
+        long a = attenteLien;
+        if (a > 0 && System.currentTimeMillis() - a > ATTENTE_LIEN) {
+            attenteLien = a = 0;
+            etapeLien = "Pas de réponse du poste en trois minutes : le répondeur est peut-être arrêté.";
+        }
+        return new JSONObject().put("appaire", direct.appaire()).put("repond", direct.repond()).put("nom", direct.nomPc())
+                .put("detail", Direct.detail()).put("permanent", lien.permanent()).put("attente", a > 0)
+                .put("etape", etapeLien);
     }
 
     /** Fil réseau seulement. */
@@ -692,23 +893,48 @@ public final class PontWilliams {
         try {
             if (direct.appaire()) {
                 JSONObject brut = appelDirect("GET", "/api/status", null);
+                double maintenant = System.currentTimeMillis() / 1000.0;
+                JSONObject pc = StatutPc.releve(brut, maintenant);
                 dernierStatut = brut;
-                remplirPoste(out, StatutPc.releve(brut, System.currentTimeMillis() / 1000.0), brut, true);
-                remplirFile(out);
+                remplirPoste(out, pc, true);
+                out.put("reglages", brut.optJSONObject("settings") != null ? brut.optJSONObject("settings") : JSONObject.NULL);
+                long ms = System.currentTimeMillis();
+                out.put("genere", (long) maintenant).put("recu", ms);
+                if (ms - apercuEcrit > 60_000L) {   // le dernier relevé direct reste lisible hors liaison, gardé chaque minute
+                    JSONObject doc = new JSONObject().put("faucon", 1).put("genere", (long) maintenant).put("pc", pc);
+                    Apercu.ecrirePc(activite, ms, doc);
+                    apercuPc = new JSONObject().put("ts", ms).put("doc", doc);
+                    apercuEcrit = ms;
+                }
                 return out;
             }
         } catch (Exception ignored) {
             out.put("erreurDirect", "Le poste lié ne répond pas.");
         }
         try {
-            JSONObject doc = dernierReleveWhatsapp();
-            if (doc != null) {
-                JSONObject pc = doc.optJSONObject("pc");
-                if (pc != null) {
-                    dernierStatut = doc;
-                    remplirPoste(out, pc, null, false);
-                    out.put("relie", true).put("mode", "whatsapp");
-                    out.put("systeme", out.getJSONObject("systeme").put("reseau", "Dernier relevé WhatsApp"));
+            JSONObject[] trouve = dernierReleveWhatsapp();
+            JSONObject doc = trouve != null ? trouve[0] : null;
+            long recu = trouve != null ? trouve[1].optLong("ts") : 0;
+            JSONObject env = apercuPc;
+            boolean apercu = false;
+            if (env != null && (doc == null || doc.optJSONObject("pc") == null || env.optLong("ts") > recu)) {
+                doc = env.optJSONObject("doc");
+                recu = env.optLong("ts");
+                apercu = true;
+            }
+            JSONObject pc = doc != null ? doc.optJSONObject("pc") : null;
+            if (pc != null) {
+                dernierStatut = doc;
+                remplirPoste(out, pc, false);
+                out.put("mode", apercu ? "apercu" : "whatsapp").put("genere", doc.optLong("genere", 0)).put("recu", recu);
+                if (!apercu) {
+                    long d = demandeReleve;
+                    if (d > 0 && recu >= d - 5_000) demandeReleve = 0;
+                    JSONObject vu = apercuPc;
+                    if (vu == null || recu > vu.optLong("ts")) {
+                        Apercu.ecrirePc(activite, recu, doc);
+                        apercuPc = new JSONObject().put("ts", recu).put("doc", doc);
+                    }
                 }
             }
         } catch (Exception e) {
@@ -717,67 +943,34 @@ public final class PontWilliams {
         return out;
     }
 
+    /** Un poste dont rien n'est connu : pas de relevé, et aucune valeur inventée (3.0.10). */
     private JSONObject posteVide() throws JSONException {
-        JSONObject out = new JSONObject();
         JSONObject systeme = new JSONObject().put("batterie", JSONObject.NULL).put("reseau", "Non relié")
                 .put("memoire", JSONObject.NULL).put("processeur", JSONObject.NULL).put("stockage", JSONObject.NULL)
                 .put("uptime", "inconnue");
-        out.put("relie", false).put("mode", "aucun").put("systeme", systeme)
-                .put("applications", new JSONArray()).put("onglets", new JSONArray()).put("ongletIds", new JSONArray())
+        return new JSONObject().put("relie", false).put("mode", "aucun").put("systeme", systeme).put("pc", JSONObject.NULL)
+                .put("genere", 0).put("recu", 0).put("reglages", JSONObject.NULL)
+                // commandes de la maquette gardées en attendant la décision de Kevin (la passerelle ne les offre pas)
                 .put("fichiers", new JSONArray()).put("commandes", new JSONObject().put("volume", 0).put("luminosite", 100))
                 .put("seuils", new JSONObject().put("processeur", 85).put("memoire", 85).put("stockage", 90))
-                .put("alertes", new JSONObject().put("actives", false).put("suspension", false))
-                .put("file", new JSONArray()).put("calendrier", new JSONArray())
                 .put("appareils", new JSONArray().put(new JSONObject().put("id", "telephone").put("nom", "Ce téléphone")
                         .put("date", "maintenant").put("actuel", true)))
-                .put("corbeille", 0).put("temporaires", 0)
-                .put("historique", new JSONObject().put("jour", new JSONArray()).put("semaine", new JSONArray())
-                        .put("applications", new JSONArray()))
                 .put("liaison", liaison());
-        return out;
     }
 
-    private void remplirPoste(JSONObject out, JSONObject pc, JSONObject brut, boolean enDirect) throws JSONException {
+    /** Le relevé entier (pc) pour la page, et un résumé (systeme) pour l'Accueil et les Agents. */
+    private void remplirPoste(JSONObject out, JSONObject pc, boolean enDirect) throws JSONException {
         JSONObject mem = pc.optJSONObject("memoire");
         Double charge = StatutPc.num(mem, "charge"), occupee = StatutPc.num(mem, "occupee"), totale = StatutPc.num(mem, "totale");
         Double cpu = StatutPc.num(pc, "processeur");
         JSONObject sante = pc.optJSONObject("sante"), batterie = sante != null ? sante.optJSONObject("batterie") : null;
         Double niveauBatterie = StatutPc.num(batterie, "charge");
-        Double stockage = null;
-        JSONObject disques = pc.optJSONObject("disques");
-        JSONArray lecteurs = disques != null ? disques.optJSONArray("lecteurs") : null;
-        if (lecteurs != null) for (int i = 0; i < lecteurs.length(); i++) {
-            JSONObject d = lecteurs.optJSONObject(i);
-            Double total = StatutPc.num(d, "total"), utilise = StatutPc.num(d, "utilise");
-            if (total != null && total > 0 && utilise != null) {
-                double p = utilise / total * 100;
-                if (stockage == null || p > stockage) stockage = p;
-            }
-        }
         Double allume = StatutPc.num(pc, "allume_depuis");
         String uptime = allume != null ? Agents.dureeCourt((long) (allume * 1000)) : "inconnue";
         JSONObject systeme = new JSONObject().put("batterie", nombre(niveauBatterie)).put("reseau", enDirect ? "Tailscale" : "WhatsApp")
-                .put("memoire", nombre(charge)).put("processeur", nombre(cpu)).put("stockage", nombre(stockage)).put("uptime", uptime);
+                .put("memoire", nombre(charge)).put("processeur", nombre(cpu)).put("uptime", uptime);
         if (occupee != null && totale != null) systeme.put("memoireDetail", PcTexte.go(occupee) + " / " + PcTexte.go(totale));
-        out.put("systeme", systeme).put("relie", true).put("mode", enDirect ? "direct" : "whatsapp");
-        JSONArray applications = new JSONArray();
-        for (JSONObject g : StatutPc.objets(pc.optJSONArray("groupes"))) {
-            applications.put(new JSONObject().put("nom", g.optString("nom", "Programme")).put("etat", "Active")
-                    .put("details", g.optInt("processus", 1) + " processus").put("genre", g.optString("categorie", "application"))
-                    .put("cle", g.optString("cle")).put("arretable", g.optBoolean("arretable")));
-        }
-        out.put("applications", applications);
-        JSONArray onglets = new JSONArray(), ids = new JSONArray();
-        JSONObject edge = pc.optJSONObject("edge");
-        for (JSONObject t : StatutPc.objets(edge != null ? edge.optJSONArray("onglets") : null)) {
-            onglets.put(t.optString("titre", "Onglet")); ids.put(t.opt("id"));
-        }
-        out.put("onglets", onglets).put("ongletIds", ids);
-        JSONObject reg = brut != null ? brut.optJSONObject("settings") : null;
-        out.put("alertes", new JSONObject().put("actives", reg != null && reg.optBoolean("alerts"))
-                .put("suspension", false));
-        JSONObject cb = disques != null ? disques.optJSONObject("corbeille") : null;
-        out.put("corbeille", cb != null ? cb.optInt("elements") : 0);
+        out.put("systeme", systeme).put("relie", true).put("mode", enDirect ? "direct" : "whatsapp").put("pc", pc);
     }
 
     private static Object nombre(Double n) {
@@ -785,7 +978,8 @@ public final class PontWilliams {
         return Math.round(n * 10) / 10.0;
     }
 
-    private JSONObject dernierReleveWhatsapp() throws Exception {
+    /** Le dernier relevé reçu dans la conversation : { document, message qui le porte }, ou null. */
+    private JSONObject[] dernierReleveWhatsapp() throws Exception {
         List<JSONObject> liste = execution.submit(() -> new ArrayList<>(bruts.values())).get(10, TimeUnit.SECONDS);
         Collections.sort(liste, Comparator.comparingLong(j -> j.optLong("ts")));
         for (int i = liste.size() - 1; i >= 0; i--) {
@@ -796,64 +990,15 @@ public final class PontWilliams {
             if (chemin.isEmpty()) continue;
             File f = new File(chemin);
             if (f.length() > 8 << 20) continue;
-            StringBuilder texte = new StringBuilder();
+            // décodé d'un seul tenant : coupé par morceaux, un caractère accentué à cheval sur deux lectures se perdait
+            java.io.ByteArrayOutputStream octets = new java.io.ByteArrayOutputStream();
             try (InputStream in = new FileInputStream(f)) {
                 byte[] b = new byte[16384]; int n;
-                while ((n = in.read(b)) > 0) texte.append(new String(b, 0, n, StandardCharsets.UTF_8));
+                while ((n = in.read(b)) > 0) octets.write(b, 0, n);
             }
-            return new JSONObject(texte.toString());
+            return new JSONObject[]{new JSONObject(new String(octets.toByteArray(), StandardCharsets.UTF_8)), j};
         }
         return null;
-    }
-
-    private void remplirFile(JSONObject out) {
-        try {
-            JSONObject d = appelDirect("GET", "/api/file", null);
-            JSONArray file = new JSONArray();
-            for (JSONObject j : StatutPc.objets(d.optJSONArray("jobs"))) {
-                String id = j.optString("id");
-                if (!id.matches("[0-9a-f]{8}")) continue;
-                String titre = j.optString("name");
-                if (titre.isEmpty()) titre = j.optString("nom");
-                if (titre.isEmpty()) titre = j.optString("command");
-                file.put(new JSONObject().put("id", id).put("titre", titre).put("etat", j.optString("status"))
-                        .put("heure", j.optString("created_at", j.optString("created"))));
-            }
-            out.put("file", file);
-        } catch (Exception ignored) { }
-    }
-
-    private JSONObject actionPoste(JSONObject p) throws Exception {
-        String cle = p.optString("cle");
-        if (cle.equals("volume") || cle.equals("luminosite") || cle.equals("seuil") || cle.equals("fichier")) {
-            throw new IllegalStateException("Cette commande n'est pas offerte par la passerelle actuelle.");
-        }
-        if (cle.equals("application")) {
-            JSONObject poste = poste();
-            int i = p.optInt("cible", -1);
-            JSONObject app = poste.optJSONArray("applications").optJSONObject(i);
-            if (app == null || app.optString("cle").isEmpty()) throw new IllegalStateException("Application introuvable.");
-            String kind = "stop".equals(p.optString("valeur")) ? "stop" : "restart";
-            return appelDirect("POST", "/api/action", new JSONObject().put("kind", kind).put("key", app.optString("cle")));
-        }
-        if (cle.equals("onglet")) {
-            JSONObject poste = poste();
-            int i = p.optInt("cible", -1);
-            Object id = poste.optJSONArray("ongletIds").opt(i);
-            if (id == null) throw new IllegalStateException("Onglet introuvable.");
-            return appelDirect("POST", "/api/chrome/commande", new JSONObject().put("action", "close").put("tabId", id));
-        }
-        if (cle.equals("corbeille") || cle.equals("temporaires")) {
-            return appelDirect("POST", "/api/action", new JSONObject().put("kind", cle.equals("corbeille") ? "empty_bin" : "empty_temp"));
-        }
-        if (cle.equals("file")) {
-            String id = p.optString("id");
-            if (!id.matches("[0-9a-f]{8}")) throw new IllegalStateException("Traitement inconnu.");
-            return appelDirect("POST", "/api/file/action", new JSONObject().put("id", id).put("action", "lancer_maintenant"));
-        }
-        if (cle.equals("alertes")) return appelDirect("POST", "/api/settings", new JSONObject().put("alerts", p.optBoolean("valeur")));
-        if (cle.equals("suspension")) return appelDirect("POST", "/alertes/suspendre", new JSONObject());
-        throw new IllegalStateException("Action du poste inconnue.");
     }
 
     private JSONObject exporterPoste() {

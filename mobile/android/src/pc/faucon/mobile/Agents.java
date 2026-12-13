@@ -181,6 +181,8 @@ final class Agents {
     static final class Classeur {
         private final Map<String, String[]> agents = new HashMap<>(FIXES);
         private final Map<String, Msg> parId = new HashMap<>();
+        /** appareils d'où sont partis des messages à indicatif : ceux du poste (3.0.10) */
+        private final Set<Integer> postes = new HashSet<>();
         private Msg precedent;
 
         Msg classer(JSONObject j) {
@@ -193,6 +195,7 @@ final class Agents {
             boolean appel = false;
             Matcher mi = INDICATIF.matcher(brut);
             boolean indicatif = !m.local && mi.lookingAt();
+            if (indicatif && m.appareil > 0) postes.add(m.appareil);
             if (indicatif) {
                 ident = agentIndicatif(mi.group(1), agents);
                 if (ident == null) {   // premier mot seul : la suite d'une session qui vient d'écrire
@@ -212,9 +215,13 @@ final class Agents {
                     String nom = j.optString("nom", "");
                     String debut = lstrip(brut);
                     // une ligne d'émotion finale est une marque du poste, même dans une réponse qui cite un message :
-                    // Kevin n'en écrit pas, et elle finit par une lettre, quand styleDuPoste veut une ponctuation finale
-                    // (3.0.9). Les autres marques ne valent que sans citation, comme avant.
-                    if (Emotion.lire(strip(brut)) != null || citeId.isEmpty() && (RECU.matcher(debut).lookingAt()
+                    // elle finit par une lettre, quand styleDuPoste veut une ponctuation finale (3.0.9). Mais Kevin
+                    // peut en taper une depuis un autre de ses appareils (3.0.10) : dans une citation, elle ne vaut
+                    // que venue d'un appareil déjà vu porter un indicatif, quand il y en a. Les autres marques ne
+                    // valent que sans citation, comme avant.
+                    boolean emotion = Emotion.lire(strip(brut)) != null
+                            && (citeId.isEmpty() || postes.isEmpty() || postes.contains(m.appareil));
+                    if (emotion || citeId.isEmpty() && (RECU.matcher(debut).lookingAt()
                             || (!"texte".equals(m.type) && !nom.isEmpty() && !NOM_GENERE.matcher(nom).lookingAt()
                             && !nom.startsWith("transfert-"))
                             || (!debut.toLowerCase(Locale.ROOT).startsWith("http") && styleDuPoste(brut)))) {

@@ -74,7 +74,8 @@
   // hauteur de la bande des notifications au-dessus du panneau ; téléphone : hauteur de la rangée de la boule
   const BOULE = { ordi: { x: 74, y: 72, r: 44 }, tel: { x: 38, y: 40, r: 26 } };
   const COLONNE = 148, BANDE = 72, MARGE = 24, RANGEE_TEL = 80, MARGE_TEL = 8;
-  const ATELIER_MIN = 1000;   // largeur (px CSS) à partir de laquelle les Réglages gardent Williams en grand
+  const ATELIER_MIN = 1000;   // largeur (px CSS) à partir de laquelle les Réglages gardent Williams en grand à côté
+  const ATELIER_TEL = 0.4;    // téléphone (3.0.10) : part de l'écran laissée au-dessus des Réglages pour Williams en grand
 
   // ---------- verre blanc : arête qui réfracte sur 24 px, centre pur à peine adouci, légère teinte blanche ----------
   // Chaque élément de verre reçoit son filtre, à sa taille : quatre bandes de 24 px posées au pixel près le long de ses
@@ -265,6 +266,22 @@
     kevin: I.redaction, techlead: I.redaction, releve: I.agenda, agy: I.code, garde: I.recherche,
     humain: I.redaction, techleadFamille: I.redaction, session: I.code, prime: I.code };
   const iconeAgent = (a) => AGENT_ICONES[a.id] || AGENT_ICONES[a.famille] || I.agents;
+  // 3.0.10 : les visages des agents de la 2.4.1 (encre et blanc, les familles se distinguent par la forme) ;
+  // Kevin garde sa pastille « K ». La démonstration, dont les agents n'ont pas ces familles, garde ses icônes.
+  const AVATARS = {
+    techlead: '<path d="M7.5,27 v-5 a16.5,16.5 0 0,1 33,0 v5" fill="none" stroke="#17191c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M18,13 h12 a9,9 0 0,1 9,9 v7 a9,9 0 0,1 -9,9 h-12 a9,9 0 0,1 -9,-9 v-7 a9,9 0 0,1 9,-9 Z" fill="#ffffff" stroke="#17191c" stroke-width="2" stroke-linejoin="round"/><path d="M7.5,21.5 h0 a3,3 0 0,1 3,3 v5 a3,3 0 0,1 -3,3 h0 a3,3 0 0,1 -3,-3 v-5 a3,3 0 0,1 3,-3 Z" fill="#ffffff" stroke="#17191c" stroke-width="2" stroke-linejoin="round"/><path d="M40.5,21.5 h0 a3,3 0 0,1 3,3 v5 a3,3 0 0,1 -3,3 h0 a3,3 0 0,1 -3,-3 v-5 a3,3 0 0,1 3,-3 Z" fill="#ffffff" stroke="#17191c" stroke-width="2" stroke-linejoin="round"/><path d="M40.5,32.5 c0,4.5 -3,7 -8.5,7" fill="none" stroke="#17191c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M29.1,39.5 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0 Z" fill="#17191c"/><path d="M13.7,24.5 a4.8,4.8 0 1,0 9.6,0 a4.8,4.8 0 1,0 -9.6,0 Z" fill="#ffffff" stroke="#17191c" stroke-width="1.75"/><path d="M24.7,24.5 a4.8,4.8 0 1,0 9.6,0 a4.8,4.8 0 1,0 -9.6,0 Z" fill="#ffffff" stroke="#17191c" stroke-width="1.75"/><path d="M15.908,24.5 a2.592,2.592 0 1,0 5.184,0 a2.592,2.592 0 1,0 -5.184,0 Z" fill="#14211d"/><path d="M18.798,23.396 a0.765,0.765 0 1,0 1.529,0 a0.765,0.765 0 1,0 -1.529,0 Z" fill="#f4f3ef"/><path d="M26.908,24.5 a2.592,2.592 0 1,0 5.184,0 a2.592,2.592 0 1,0 -5.184,0 Z" fill="#14211d"/><path d="M29.798,23.396 a0.765,0.765 0 1,0 1.529,0 a0.765,0.765 0 1,0 -1.529,0 Z" fill="#f4f3ef"/><path d="M21.5,32 h5" fill="none" stroke="#17191c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+    agy: '<path d="M17,44.5 a7,1.5 0 1,0 14,0 a7,1.5 0 1,0 -14,0 Z" fill="#17191c" fill-opacity="0.16"/><path d="M9,22 a15,15 0 1,0 30,0 a15,15 0 1,0 -30,0 Z" fill="#ffffff" stroke="#17191c" stroke-width="2" stroke-linejoin="round"/><path d="M5.5,27.5 c2,3.6 9.6,5.8 18.5,5.8 s16.5,-2.2 18.5,-5.8" fill="none" stroke="#17191c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M13.7,19.5 a4.8,4.8 0 1,0 9.6,0 a4.8,4.8 0 1,0 -9.6,0 Z" fill="#ffffff" stroke="#17191c" stroke-width="1.75"/><path d="M24.7,19.5 a4.8,4.8 0 1,0 9.6,0 a4.8,4.8 0 1,0 -9.6,0 Z" fill="#ffffff" stroke="#17191c" stroke-width="1.75"/><path d="M15.908,19.5 a2.592,2.592 0 1,0 5.184,0 a2.592,2.592 0 1,0 -5.184,0 Z" fill="#14211d"/><path d="M18.798,18.396 a0.765,0.765 0 1,0 1.529,0 a0.765,0.765 0 1,0 -1.529,0 Z" fill="#f4f3ef"/><path d="M26.908,19.5 a2.592,2.592 0 1,0 5.184,0 a2.592,2.592 0 1,0 -5.184,0 Z" fill="#14211d"/><path d="M29.798,18.396 a0.765,0.765 0 1,0 1.529,0 a0.765,0.765 0 1,0 -1.529,0 Z" fill="#f4f3ef"/><path d="M21.5,26.5 h5" fill="none" stroke="#17191c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+    garde: '<path d="M10,17 h28 v11 c0,6.8 -6.1,11.5 -14,11.5 S10,34.8 10,28 Z" fill="#ffffff" stroke="#17191c" stroke-width="2" stroke-linejoin="round"/><path d="M12.5,17 l1.8,-8.5 h19.4 l1.8,8.5 Z" fill="#ffffff" stroke="#17191c" stroke-width="2" stroke-linejoin="round"/><path d="M7.5,17 h33" fill="none" stroke="#17191c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M22.3,12.5 a1.7,1.7 0 1,0 3.4,0 a1.7,1.7 0 1,0 -3.4,0 Z" fill="#17191c"/><path d="M13.7,25 a4.8,4.8 0 1,0 9.6,0 a4.8,4.8 0 1,0 -9.6,0 Z" fill="#ffffff" stroke="#17191c" stroke-width="1.75"/><path d="M24.7,25 a4.8,4.8 0 1,0 9.6,0 a4.8,4.8 0 1,0 -9.6,0 Z" fill="#ffffff" stroke="#17191c" stroke-width="1.75"/><path d="M15.908,25 a2.592,2.592 0 1,0 5.184,0 a2.592,2.592 0 1,0 -5.184,0 Z" fill="#14211d"/><path d="M18.798,23.896 a0.765,0.765 0 1,0 1.529,0 a0.765,0.765 0 1,0 -1.529,0 Z" fill="#f4f3ef"/><path d="M26.908,25 a2.592,2.592 0 1,0 5.184,0 a2.592,2.592 0 1,0 -5.184,0 Z" fill="#14211d"/><path d="M29.798,23.896 a0.765,0.765 0 1,0 1.529,0 a0.765,0.765 0 1,0 -1.529,0 Z" fill="#f4f3ef"/><path d="M21.5,32.5 h5" fill="none" stroke="#17191c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+    session: '<path d="M11.5,10.5 h25 a5,5 0 0,1 5,5 v16 a5,5 0 0,1 -5,5 h-25 a5,5 0 0,1 -5,-5 v-16 a5,5 0 0,1 5,-5 Z" fill="#ffffff" stroke="#17191c" stroke-width="2" stroke-linejoin="round"/><path d="M24,36.5 v4.5 M18,41 h12" fill="none" stroke="#17191c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M13.2,22 a4.8,4.8 0 1,0 9.6,0 a4.8,4.8 0 1,0 -9.6,0 Z" fill="#ffffff" stroke="#17191c" stroke-width="1.75"/><path d="M25.2,22 a4.8,4.8 0 1,0 9.6,0 a4.8,4.8 0 1,0 -9.6,0 Z" fill="#ffffff" stroke="#17191c" stroke-width="1.75"/><path d="M15.408,22 a2.592,2.592 0 1,0 5.184,0 a2.592,2.592 0 1,0 -5.184,0 Z" fill="#14211d"/><path d="M18.298,20.896 a0.765,0.765 0 1,0 1.529,0 a0.765,0.765 0 1,0 -1.529,0 Z" fill="#f4f3ef"/><path d="M27.408,22 a2.592,2.592 0 1,0 5.184,0 a2.592,2.592 0 1,0 -5.184,0 Z" fill="#14211d"/><path d="M30.298,20.896 a0.765,0.765 0 1,0 1.529,0 a0.765,0.765 0 1,0 -1.529,0 Z" fill="#f4f3ef"/><path d="M21.5,29.5 h5" fill="none" stroke="#17191c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  };
+  const BOTS = { techlead: 'techlead', agy: 'agy', garde: 'garde', session: 'session', prime: 'session' };
+  const avatarAgent = (a) => a.famille === 'humain' ? '<span class="avatar avatar-k" aria-hidden="true">K</span>'
+    : REEL || BOTS[a.famille] ? `<span class="avatar" data-actif="${a.etat === 'occupe'}"><svg viewBox="0 0 48 48" aria-hidden="true">${AVATARS[BOTS[a.famille] || 'techlead']}</svg></span>`
+    : `<span class="puce">${svg(a.icone)}</span>`;
+  // les sujets d'un agent : rendus par le cœur (tout l'historique) ; à défaut, tirés des messages chargés
+  const sujetsAgent = (a) => (Array.isArray(a.sujets) ? a.sujets : SOURCE.tousLesMessages().filter((m) => m.agent === a.id && m.sujet)
+    .reduce((acc, m) => { const s = acc.find((x) => x.nom === m.sujet); if (s) s.nb++; else acc.push({ nom: m.sujet, nb: 1 }); return acc; }, [])).slice(0, 30);
+  const agentsDeplies = new Set();
   const agentAffiche = (a) => ({ ...a, nonLus: Number(a.nonLus) || 0, icone: iconeAgent(a) });
   const AGENTS = SOURCE.agents().map(agentAffiche);
   const ETATS = { repos: 'Au repos', occupe: 'Occupé', termine: 'Terminé' };
@@ -298,13 +315,27 @@
         `<button type="button" class="dock-rond" aria-label="Parties" aria-expanded="false" aria-controls="couronne">${svg(I.couronne)}</button>` +
         `<button type="button" class="dock-texte" aria-controls="vue" aria-expanded="false"><span class="dock-libelle">Écrire à Williams</span><span class="dock-fleche">${svg(I.haut)}</span></button>` +
         (REEL ? `<button type="button" class="dock-micro" aria-label="Message vocal, maintenir pour enregistrer">${svg(I.micro)}</button>` : '') +
-      '</div>';
+      '</div>' + (REEL ? '<p class="accueil-ligne" role="status" hidden></p>' : '');
     document.body.appendChild(basEl);
     const couronne = basEl.querySelector('#couronne'), pastilles = [...couronne.querySelectorAll('.pastille')];
     const dock = basEl.querySelector('#dock'), rond = dock.querySelector('.dock-rond'), texte = dock.querySelector('.dock-texte');
     const libelle = dock.querySelector('.dock-libelle');
     const micro = dock.querySelector('.dock-micro');
     couronne.inert = true;
+    // ---------- Accueil (3.0.10) : sous le buste, une ligne calme ; le poste, les non-lus, WhatsApp s'il est coupé ----------
+    const ligneAccueil = basEl.querySelector('.accueil-ligne');
+    let hauteurLigne = 0;
+    function majAccueil() {
+      if (!ligneAccueil) return;
+      const e = SOURCE.etat(), agents = SOURCE.agents().filter((a) => a.id !== 'kevin' && Number(a.nonLus) > 0);
+      const n = agents.reduce((t, a) => t + Number(a.nonLus), 0);
+      const nonLus = !n ? '' : agents.length === 1 ? `${n} réponse${n > 1 ? 's' : ''} de ${agents[0].nom}` : `${n} messages non lus`;
+      const wa = e.rejeu || e.connecte ? '' : e.appaire ? 'WhatsApp en reconnexion' : 'WhatsApp non relié';
+      const t = [global.PosteWilliams.resume(SOURCE.poste()), nonLus, wa].filter(Boolean).join(' · ');
+      if (ligneAccueil.textContent !== t) ligneAccueil.textContent = t;
+      ligneAccueil.hidden = !t;
+      hauteurLigne = t ? ligneAccueil.getBoundingClientRect().height + 8 : 0;
+    }
 
     // ---------- navigation à côté de la boule : colonne (ordinateur) ou rangée (téléphone) ----------
     const rail = document.createElement('nav'); rail.id = 'rail'; rail.className = 'verre'; rail.setAttribute('aria-label', 'Parties');
@@ -346,11 +377,17 @@
     // téléphone : la rangée du haut porte la boule et les onglets, le panneau prend tout l'écran dessous
     // Réglages sur grand écran : Williams garde son buste, en grand, dans la place libre entre la navigation et le
     // panneau, qui devient une colonne à droite. On règle ce qu'on voit, au lieu de le régler sur une boule.
-    const enAtelier = (c) => c === 'reglages' && large() && innerWidth >= ATELIER_MIN;
+    // Téléphone (3.0.10) : Williams en grand au-dessus, les Réglages en feuille dessous.
+    const enAtelier = (c) => c === 'reglages' && (!large() || innerWidth >= ATELIER_MIN);
+    const hautAtelierTel = () => Math.round(RANGEE_TEL + (innerHeight - RANGEE_TEL) * ATELIER_TEL);
     // ---------- état ----------   (déclaré avant la géométrie : la forme du panneau dépend de la partie ouverte)
     let partie = null, statutConv = 'repos', fermeture = false;
     function rectCible() {
       const W = innerWidth, H = innerHeight;
+      if (enAtelier(partie) && !large()) {
+        const y = hautAtelierTel();
+        return { x: MARGE_TEL, y, w: W - 2 * MARGE_TEL, h: H - y - MARGE_TEL, r: 24 };
+      }
       if (enAtelier(partie)) {
         const w = Math.round(Math.min(460, Math.max(360, (W - COLONNE - MARGE) * 0.36)));
         return { x: W - MARGE - w, y: BANDE, w, h: H - BANDE - MARGE, r: 28 };
@@ -413,8 +450,9 @@
     };
     const reglage = {};
     const TEXTES_DOCK = { repos: 'Écrire à Williams', reflechit: 'Williams réfléchit', nouveau: 'Williams a répondu' };
+    let quiRepond = '';   // 3.0.10 : le dock dit qui a répondu
     function majDock() {
-      libelle.textContent = TEXTES_DOCK[statutConv];
+      libelle.textContent = statutConv === 'nouveau' && quiRepond ? `${quiRepond.length > 22 ? quiRepond.slice(0, 21) + '…' : quiRepond} a répondu` : TEXTES_DOCK[statutConv];
       texte.setAttribute('aria-expanded', String(partie === 'discussion'));
       const signal = partie === 'discussion' ? 'repos' : statutConv;
       pastilles[0].dataset.signal = signal; onglets[0].dataset.signal = signal;
@@ -463,7 +501,7 @@
       // Réglages sur grand écran : le buste reste à côté du panneau, qui ne recule pas devant lui (agrandi par le
       // curseur Taille, il passe derrière le verre)
       const dx = ordi && !(enAtelier(partie) && !fermeture) ? Math.max(0, b.droite + 20 - cible.x) : 0;
-      const dy = ordi ? 0 : Math.max(0, b.bas + 12 - cible.y);
+      const dy = ordi || (enAtelier(partie) && !fermeture) ? 0 : Math.max(0, b.bas + 12 - cible.y);
       const part = ordi ? dx / cible.w : dy / cible.h;   // part du panneau encore repoussée
       const o = 1 - lisse(0.04, 0.32, part);
       // la navigation paraît quand la boule est presque posée, une pastille après l'autre
@@ -492,12 +530,13 @@
     let dernierOrigine = null;
     function afficher(c, origine) {
       if (partie === c && !fermeture) { fermer(true); return; }   // l'onglet actif ramène Williams au centre
+      if (REEL && partie === 'poste' && c !== 'poste') posteReel.fermer();
       if (REEL && c === 'poste') {
-        SOURCE.actualiserPoste(); dessinerPoste();
+        SOURCE.actualiserPoste(); posteReel.ouvrir();
         if (!sondePoste) sondePoste = setInterval(sonderPoste, 5000);
       }
       if (REEL && c === 'appareils') dessinerAppareils();
-      if (REEL && c === 'medias') dessinerMedias();
+      if (REEL && c === 'medias') { SOURCE.chargerTout(); dessinerMedias(); }
       const deja = !!partie && !fermeture;
       fermeture = false;
       partie = c;
@@ -545,6 +584,7 @@
     }
     function fermer(focaliser) {
       if (!partie) return;
+      if (REEL && partie === 'poste') posteReel.fermer();
       const avaitFocus = vue.contains(document.activeElement) || rail.contains(document.activeElement) || document.activeElement === boule;
       partie = null; fermeture = true;
       majDock();
@@ -619,7 +659,7 @@
     const META = {
       agents: () => `${AGENTS.length} agents, ${AGENTS.filter((a) => a.etat === 'occupe').length} en cours`,
       medias: () => `${SOURCE.media().length} éléments`,
-      poste: () => REEL ? (SOURCE.poste().relie ? 'Poste relié' : 'Poste non relié') : 'Simulation, aucune commande réelle',
+      poste: () => REEL ? posteReel.meta() : 'Simulation, aucune commande réelle',
       appareils: () => `${SOURCE.poste().appareils.length} appareil${SOURCE.poste().appareils.length > 1 ? 's' : ''}`,
     };
     corps('agents').innerHTML = `<div class="grille grille-agents">
@@ -635,16 +675,22 @@
     const champAgents = corps('agents').querySelector('[data-agents-recherche]');
     function dessinerAgents() {
       AGENTS.splice(0, AGENTS.length, ...SOURCE.agents().map(agentAffiche));
+      majAccueil();
       const q = sansAccents(rechercheAgents.trim());
       const occupes = AGENTS.filter((a) => a.etat === 'occupe').length;
       const nonLus = AGENTS.reduce((n, a) => n + a.nonLus, 0);
       corps('agents').querySelector('[data-agents-resume]').textContent = `${AGENTS.length} agents, ${occupes} en cours, ${nonLus} message${nonLus > 1 ? 's' : ''} non lu${nonLus > 1 ? 's' : ''}.`;
       const visibles = AGENTS.filter((a) => !q || sansAccents(`${a.nom} ${a.sujet} ${a.activite}`).includes(q));
-      corps('agents').querySelector('[data-agents-liste]').innerHTML = visibles.length ? visibles.map((a) => `<li class="carte-agent" data-agent="${echapper(a.id)}">
-          <span class="puce">${svg(a.icone)}</span>
+      corps('agents').querySelector('[data-agents-liste]').innerHTML = visibles.length ? visibles.map((a) => {
+        const sj = sujetsAgent(a), deplie = agentsDeplies.has(a.id), caches = sj.length - 5;
+        const puces = sj.length ? `<span class="sujets-agent" role="group" aria-label="Sujets de ${echapper(a.nom)}">${sj.map((s, i) => `<button type="button" class="sujet-puce" data-agent-filtre="${echapper(a.id)}" data-sujet="${echapper(s.nom)}"${i >= 5 && !deplie ? ' hidden' : ''}>${echapper(s.nom)}${s.nb > 1 ? ` · ${s.nb}` : ''}</button>`).join('')}`
+          + (caches > 0 ? `<button type="button" class="sujet-plus" data-sujets-plus="${echapper(a.id)}" aria-expanded="${deplie}">${deplie ? 'Moins de sujets' : `${caches} autre${caches > 1 ? 's' : ''} sujet${caches > 1 ? 's' : ''}`}</button>` : '') + '</span>' : '';
+        return `<li class="carte-agent" data-agent="${echapper(a.id)}">
+          ${avatarAgent(a)}
           <span class="carte-texte"><span class="carte-ligne"><strong>${echapper(a.nom)}</strong><span class="etat" data-etat="${echapper(a.etat)}">${ETATS[a.etat] || echapper(a.etat)}</span>${a.nonLus ? `<span class="non-lus">${a.nonLus} non lu${a.nonLus > 1 ? 's' : ''}</span>` : ''}</span>
-            <span class="sous">Dernière action${f}: ${echapper(a.activite)}</span><span class="sous">Sujet${f}: ${echapper(a.sujet)}</span></span>
-          <button type="button" class="bouton" data-agent-filtre="${echapper(a.id)}" aria-label="Ouvrir l’échange avec ${echapper(a.nom)}">Ouvrir l’échange</button></li>`).join('')
+            <span class="sous">Dernière action${f}: ${echapper(a.activite)}</span>${puces || `<span class="sous">Sujet${f}: ${echapper(a.sujet)}</span>`}</span>
+          <button type="button" class="bouton" data-agent-filtre="${echapper(a.id)}" aria-label="Ouvrir l’échange avec ${echapper(a.nom)}">Ouvrir l’échange</button></li>`;
+      }).join('')
         : '<li class="vide">Aucun agent ne correspond à cette recherche.</li>';
       const sujets = SOURCE.tousLesMessages().filter((m) => m.agent !== 'vous' && AGENTS.some((a) => a.id === m.agent))
         .reduce((acc, m) => { if (!acc.some((x) => x.sujet === m.sujet)) acc.push(m); return acc; }, [])
@@ -657,8 +703,16 @@
     }
     champAgents.addEventListener('input', () => { rechercheAgents = champAgents.value; dessinerAgents(); });
     corps('agents').addEventListener('click', (ev) => {
+      const plus = ev.target.closest('[data-sujets-plus]');
+      if (plus) { const id = plus.dataset.sujetsPlus; if (!agentsDeplies.delete(id)) agentsDeplies.add(id); dessinerAgents(); return; }
       const b = ev.target.closest('[data-agent-filtre], [data-ouvrir]');
       if (!b) return;
+      if (b.dataset.sujet) {   // un sujet : l'échange de l'agent, ouvert sur le dernier message de ce sujet
+        const id = b.dataset.agentFiltre, m = SOURCE.tousLesMessages().find((x) => (x.agent === id || x.groupe === id) && x.sujet === b.dataset.sujet);
+        global.Conversation?.selectionner(id); afficher('discussion');
+        if (m) setTimeout(() => global.Conversation?.allerAu?.(m.id), 60);
+        return;
+      }
       if (b.dataset.ouvrir) { afficher(b.dataset.ouvrir); return; }
       global.Conversation?.selectionner(b.dataset.agentFiltre);
       afficher('discussion');
@@ -715,9 +769,14 @@
       }
       glisseTypes.placer();
       const montres = medias.map((m, i) => [m, i]).filter(([m]) => (typeMedia === 'Tout' || GENRE(m) === typeMedia) && (!q || sansAccents(`${m.piece.nom} ${m.texte}`).includes(q)));
+      // 3.0.10 : rangée par mois, du plus récent au plus ancien (les messages arrivent déjà dans cet ordre)
+      let moisRendu = '';
       corps('medias').querySelector('[data-tuiles]').innerHTML = montres.length ? montres.map(([m, i]) => {
         const [a, b] = TEINTES[GENRE(m)];
-        return `<button type="button" class="tuile" data-media="${i}" aria-pressed="${i === mediaChoisi}">
+        const mois = m.ts ? new Date(m.ts).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }) : '';
+        const tete = mois && mois !== moisRendu ? `<h4 class="mois-media">${echapper(mois.charAt(0).toUpperCase() + mois.slice(1))}</h4>` : '';
+        if (mois) moisRendu = mois;
+        return `${tete}<button type="button" class="tuile" data-media="${i}" aria-pressed="${i === mediaChoisi}">
           <span class="vignette" style="background:linear-gradient(135deg, ${a}, ${b})">${svg(ICONE_TYPE(m), 28)}</span>
           <span class="tuile-nom">${echapper(m.piece.nom)}</span>${sous(`${GENRE(m) === 'Documents' ? m.piece.type : GENRE(m)}, ${m.piece.taille}, ${String(m.jour).toLocaleLowerCase('fr')}`)}</button>`;
       }).join('') : '<p class="vide">Aucun média dans cette catégorie.</p>';
@@ -782,6 +841,50 @@
     // ---------- Appareils : session WhatsApp et liaison directe ----------
     let codeAppairage = REEL ? '' : '482 913';
     let numeroAppairage = null;   // numéro du compte à relier, saisi ici et gardé dans les préférences : aucun n'est écrit dans le code
+    // 3.0.10, comme la 2.4.1 : le code se copie, ouvre WhatsApp, se compte à rebours et se renouvelle seul avant
+    // d'expirer (six fois au plus, le pont tient la limite) ; l'échec et la réussite de l'appairage arrivent en évènements
+    let codeInfo = null, minuterieCode = 0, messageCode = '', renouvellement = false;
+    const codeLisible = (c) => (c.length === 8 ? `${c.slice(0, 4)}-${c.slice(4)}` : c);
+    function prendreCode(r, message) {
+      const c = String(r?.code || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+      codeInfo = c ? { code: c, expire: Number(r.expire) || Date.now() + 160000, gen: r.gen } : null;
+      codeAppairage = c ? codeLisible(c) : '';
+      messageCode = message;
+      clearInterval(minuterieCode); minuterieCode = c ? setInterval(compteCode, 1000) : 0;
+    }
+    function texteCompte() {
+      const s = Math.max(0, Math.floor((codeInfo.expire - Date.now()) / 1000));
+      return `Valable encore ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    }
+    function compteCode() {
+      if (!codeInfo) { clearInterval(minuterieCode); minuterieCode = 0; return; }
+      if (codeInfo.expire - Date.now() <= 5000) { renouvelerCode('Ce code arrive à expiration : Williams en demande un nouveau.'); return; }
+      const z = corps('appareils').querySelector('[data-compte-code]');
+      if (z) z.textContent = texteCompte();
+    }
+    function renouvelerCode(pourquoi) {
+      if (renouvellement || !codeInfo) return;
+      renouvellement = true; clearInterval(minuterieCode); minuterieCode = 0;
+      messageCode = pourquoi; dessinerAppareils();
+      setTimeout(() => {   // la demande bloque le temps que WhatsApp réponde : le message s'affiche d'abord
+        try { prendreCode(SOURCE.renouvelerCode(), 'Nouveau code : l’ancien ne vaut plus. Saisissez celui-ci dans WhatsApp.'); }
+        catch (erreur) {
+          codeInfo = null; codeAppairage = '';
+          messageCode = /plusieurs fois/.test(erreur.message) ? 'Le code a été renouvelé plusieurs fois sans être saisi : touchez Obtenir un code quand vous êtes prêt.' : `Le code n’a pas pu être renouvelé${f}: ${erreur.message}`;
+        }
+        renouvellement = false; dessinerAppareils();
+      }, 60);
+    }
+    function evenementAppareils(e) {
+      if (!REEL || !e) return;
+      if (e.type === 'appairage_echec' && codeInfo && (e.gen == null || e.gen === codeInfo.gen)) {
+        if (e.raison === 'expire' || e.raison === 'coupure') {
+          renouvelerCode(e.raison === 'coupure' ? 'La connexion à WhatsApp s’est coupée pendant l’attente : Williams demande un nouveau code.' : 'Le code a expiré : Williams en demande un nouveau.');
+          return;
+        }
+        prendreCode(null, `Appairage non validé${f}: ${e.detail || 'WhatsApp a refusé'}. WhatsApp accepte quatre appareils connectés au plus : si les quatre sont pris, retirez-en un (Appareils connectés, touchez l’appareil, Déconnexion), puis touchez Obtenir un code.`);
+      } else if (codeInfo && SOURCE.etat().appaire) prendreCode(null, 'Appairage fait : Williams est relié à WhatsApp.');
+    }
     const DROITS = [['discussion', 'Voir et écrire dans la discussion'], ['notifications', 'Recevoir les notifications'], ['pilotage', 'Piloter Williams']];
     const droits = {};
     const journal = [['Aujourd’hui', 'Cet appareil a été relié.'], ['Hier', 'Téléphone de démonstration relié.'], ['Lundi', 'Tablette de démonstration reliée.']];
@@ -795,10 +898,15 @@
             <p class="resume">${e.rejeu ? 'Conversation fictive rejouée, aucun envoi possible.' : e.appaire ? (e.connecte ? 'Cet appareil est appairé et connecté.' : 'Cet appareil est appairé, reconnexion en cours.') : 'Cet appareil n’est pas appairé.'}</p>
             <p class="note">Une seule conversation est lue et gardée. Le compte et la base chiffrée restent ceux de Williams.</p>
             ${!e.appaire && !e.rejeu ? `<label class="recherche"><input type="tel" inputmode="tel" autocomplete="tel" data-numero value="${echapper(numeroAppairage)}" placeholder="Votre numéro, indicatif du pays compris" aria-label="Votre numéro WhatsApp, indicatif du pays compris"></label>` : ''}
-            <div class="commandes"><button type="button" class="commande" data-appareil="code"${e.appaire || e.rejeu ? ' disabled' : ''}>Obtenir un code</button>
+            <div class="commandes"><button type="button" class="commande" data-appareil="code"${e.appaire || e.rejeu ? ' disabled' : ''}>${codeInfo ? 'Nouveau code' : 'Obtenir un code'}</button>
             <button type="button" class="commande" data-appareil="revoquer"${!e.appaire || e.rejeu ? ' disabled' : ''}>Oublier cette session</button></div>
-            ${codeAppairage ? `<p class="code-appairage" aria-label="Code d’appairage ${echapper(codeAppairage)}">${echapper(codeAppairage)}</p><p class="note">Dans WhatsApp, ouvrez Appareils connectés, Connecter un appareil, puis Connecter avec le numéro de téléphone.</p>` : ''}
-            <p class="retour" role="status" aria-live="polite"></p></section>
+            ${codeAppairage ? `<p class="code-appairage" aria-label="Code d’appairage ${echapper(codeAppairage.split('').join(' '))}">${echapper(codeAppairage)}</p>
+            <p class="sous centre" data-compte-code>${codeInfo ? texteCompte() : ''}</p>
+            <div class="commandes"><button type="button" class="commande principal" data-appareil="ouvrirWa">Copier le code et ouvrir WhatsApp</button><button type="button" class="commande" data-appareil="copierCode">Copier le code</button></div>
+            <ol class="etapes"><li>Touchez Copier le code et ouvrir WhatsApp.</li><li>Dans WhatsApp, touchez les trois points en haut à droite, puis Appareils connectés.</li>
+              <li>Touchez Connecter un appareil, et déverrouillez le téléphone si on vous le demande.</li><li>Sous le cadre de scan, touchez Connecter avec le numéro de téléphone à la place.</li><li>Collez ou saisissez le code.</li></ol>
+            <p class="note">Un code vit un peu moins de trois minutes : Williams en demande un nouveau tout seul avant qu’il expire. Si WhatsApp affiche une notification pour connecter un appareil, touchez-la : elle mène droit à la saisie du code.</p>` : ''}
+            <p class="retour" role="status" aria-live="polite" data-retour-session>${echapper(messageCode)}</p></section>
           <section class="bloc"><h3>Liaison directe avec le poste</h3>
             <p class="resume">${liaison.appaire ? (liaison.repond ? 'Le poste répond par Tailscale.' : 'Le poste est lié mais ne répond pas pour le moment.') : 'Aucun poste lié par Tailscale.'}</p>
             <p class="note">La demande de liaison utilise la conversation technique existante. Sans liaison directe, le dernier relevé reçu reste visible.</p>
@@ -807,6 +915,7 @@
           <section class="bloc"><h3>Autres appareils</h3><p class="resume">Le cœur ne liste pas les autres appareils du compte.</p>
             <p class="note">Leur révocation se fait dans WhatsApp, sous Appareils connectés. Les autorisations individuelles de la maquette ne sont pas inventées.</p></section></div>`;
         if (partie === 'appareils') meta.textContent = e.appaire || e.rejeu ? 'Session active' : 'Session à relier';
+        majAccueil();
         return;
       }
       const appareils = SOURCE.poste().appareils, autres = appareils.filter((a) => !a.actuel);
@@ -855,14 +964,22 @@
       try {
         if (REEL) {
           if (action === 'code') {
+            const nouveau = Boolean(codeInfo);
             const champ = corps('appareils').querySelector('[data-numero]');
             if (champ) numeroAppairage = champ.value.trim();
             if (!numeroAppairage) throw new Error('Saisissez d’abord votre numéro WhatsApp, indicatif du pays compris : aucun code n’a été demandé.');
             const r = SOURCE.changement('appareil', { action: 'appairer', numero: numeroAppairage });
-            codeAppairage = r.code || ''; message = codeAppairage ? 'Saisissez ce code dans WhatsApp.' : 'Code non obtenu.';
+            prendreCode(r, r.code ? (nouveau ? 'Nouveau code : l’ancien ne vaut plus. Saisissez celui-ci dans WhatsApp.' : 'Saisissez ce code dans WhatsApp en suivant les étapes ci-dessous. Williams attend la confirmation.') : 'Code non obtenu.');
+            dessinerAppareils(); return;
+          } else if (action === 'ouvrirWa' || action === 'copierCode') {
+            if (!codeInfo) return;
+            if (action === 'copierCode') { SOURCE.copier(codeInfo.code); message = 'Code copié.'; }
+            else { SOURCE.ouvrirWhatsapp(codeInfo.code); message = 'Code copié : collez-le dans WhatsApp.'; }
+            corps('appareils').querySelector('[data-retour-session]').textContent = message;
+            return;
           } else if (action === 'revoquer') {
             if (!confirmer(b, b.closest('.bloc').querySelector('.note'), 'Oublier cette session WhatsApp ?')) return;
-            SOURCE.changement('appareil', { action: 'oublier' }); codeAppairage = ''; message = 'Session oubliée.';
+            SOURCE.changement('appareil', { action: 'oublier' }); prendreCode(null, ''); message = 'Session oubliée.';
           } else if (action === 'lierPoste') {
             SOURCE.lierPoste(); message = 'Demande envoyée. La liaison se terminera à la réponse du poste.';
           } else if (action === 'oublierPoste') {
@@ -886,11 +1003,14 @@
       const r = corps('appareils').querySelector('.retour'); if (r) r.textContent = message;
     });
 
-    // ---------- Poste : tout est simulé, rien ne part vers l'ordinateur ----------
+    // ---------- Poste ----------
+    // Application (3.0.10) : poste.js, branché sur la passerelle comme la 2.4.1. Démonstration : la maquette
+    // ci-dessous, où tout est simulé et rien ne part vers l'ordinateur.
+    const posteReel = REEL ? global.PosteWilliams.monter(corps('poste'), { SOURCE, echapper, notifier: (t, o) => notifier(t, o) }) : null;
     const P = SOURCE.poste();
     const mesure = (v, suffixe = '') => echapper(REEL && (v === null || v === undefined) ? 'Non relié' : `${v}${suffixe}`);
     const pourcent = (v) => REEL && (v === null || v === undefined) ? 0 : v;
-    corps('poste').innerHTML = `<div class="grille grille-poste">
+    if (!REEL) corps('poste').innerHTML = `<div class="grille grille-poste">
       <section class="bloc carte"><h3>Système</h3><ul class="liste">
         ${ligne(I.batterie, 'Batterie', jauge(pourcent(P.systeme.batterie)), `<span class="valeur">${mesure(P.systeme.batterie, f + '%')}</span>`)}
         ${ligne(I.reseau, 'Réseau', sous(REEL ? (SOURCE.poste().relie ? 'Liaison disponible' : 'Aucune liaison active') : 'Wi-Fi, signal fort'), `<span class="valeur">${echapper(P.systeme.reseau)}</span>`)}
@@ -925,6 +1045,7 @@
         <button type="button" class="commande" data-poste="temporaires">Nettoyer les temporaires</button></div>
         <p class="retour" role="status" aria-live="polite"></p></section></div>`;
     function dessinerPoste() {
+      if (REEL) { posteReel.actualiser(); majAccueil(); if (partie === 'poste') meta.textContent = META.poste(); return; }
       const p = SOURCE.poste();
       corps('poste').querySelector('[data-poste-onglets]').innerHTML = p.onglets.length ? p.onglets.map((t, i) =>
         ligne(I.onglet, t, sous(`Onglet ${i + 1}`), `<button type="button" class="bouton" data-poste="onglet" data-cible="${i}">Fermer</button>`)).join('') : '<li class="vide">Aucun onglet ouvert.</li>';
@@ -1068,17 +1189,18 @@
       // géométrie pour placer Williams : le rectangle du panneau (px CSS), la boule visée
       // atelier : la place du buste quand les Réglages sont ouverts sur grand écran (px CSS), sinon null
       cadre: () => ({ large: large(), partie, panneau: cible, boule: large() ? BOULE.ordi : BOULE.tel,
-        atelier: enAtelier(partie) && !fermeture ? { x: COLONNE, w: Math.max(0, cible.x - 24 - COLONNE) } : null }),
+        atelier: !enAtelier(partie) || fermeture ? null : large() ? { x: COLONNE, w: Math.max(0, cible.x - 24 - COLONNE) }
+          : { x: 0, w: innerWidth, y: RANGEE_TEL, h: hautAtelierTel() - RANGEE_TEL } }),
       regler: (r) => Object.assign(reglage, r),
       // haut du dock au repos, ou de la couronne ouverte (px CSS), pour que le buste dégage le menton
-      haut: () => dockRepos().y - (estOuverte() ? DESSUS_ARC : 0),
-      statut: (s) => { statutConv = s; majDock(); },
+      haut: () => dockRepos().y - (estOuverte() ? Math.max(DESSUS_ARC, hauteurLigne) : hauteurLigne),
+      statut: (s, qui) => { statutConv = s; quiRepond = s === 'nouveau' && qui ? String(qui) : ''; majDock(); },
       etape,
       agent,
       actualiserAgents: dessinerAgents,
       actualiserMedias: dessinerMedias,
       actualiserPoste: dessinerPoste,
-      actualiserAppareils: dessinerAppareils,
+      actualiserAppareils: (e) => { evenementAppareils(e); dessinerAppareils(); },
       ouvrirPartie: (c) => { if (PARTIES[c]) { if (partie === c && !fermeture) return; afficher(c); } },
       fermerPartie: () => fermer(false),
       retour,
