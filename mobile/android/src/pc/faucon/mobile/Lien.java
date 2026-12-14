@@ -352,13 +352,13 @@ final class Lien {
         String texte = Agents.resume(m);
         Notification publique = new Notification.Builder(app, CANAL)
                 .setSmallIcon(R.drawable.ic_notif)
-                .setColor(Jetons.VERT)
+                .setColor(Jetons.BOULE)
                 .setContentTitle("Williams")
                 .setContentText("Nouveau message de " + m.nom)
                 .build();
         Notification n = new Notification.Builder(app, CANAL)
                 .setSmallIcon(R.drawable.ic_notif)
-                .setColor(Jetons.VERT)
+                .setColor(Jetons.BOULE)
                 .setContentTitle(m.nom)
                 .setContentText(Agents.extrait(texte, 120))
                 .setStyle(new Notification.BigTextStyle().bigText(Agents.extrait(texte, 600)))
@@ -422,13 +422,13 @@ final class Lien {
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification publique = new Notification.Builder(app, CANAL)
                 .setSmallIcon(R.drawable.ic_notif)
-                .setColor(Jetons.VERT)
+                .setColor(Jetons.BOULE)
                 .setContentTitle("Williams")
                 .setContentText("Alerte du PC")
                 .build();
         Notification n = new Notification.Builder(app, CANAL)
                 .setSmallIcon(R.drawable.ic_notif)
-                .setColor(Jetons.VERT)
+                .setColor(Jetons.BOULE)
                 .setContentTitle(titre)
                 .setContentText(texte)
                 .setStyle(new Notification.BigTextStyle().bigText(texte))

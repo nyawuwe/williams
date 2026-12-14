@@ -13,6 +13,7 @@ import android.net.Uri;
 import android.os.SystemClock;
 import android.provider.OpenableColumns;
 import android.webkit.JavascriptInterface;
+import android.webkit.MimeTypeMap;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -56,7 +57,7 @@ public final class PontWilliams {
      * peut pas en fabriquer. Défense en profondeur, derrière l'échappement des données et la politique de contenu.
      */
     private static final Set<String> SUR_GESTE = new HashSet<>(Arrays.asList("envoyer", "choisirPiece", "reagir",
-            "transferer", "lierPoste", "oublierPoste", "appairer", "oublierAppareil", "agirPoste", "demanderReleve",
+            "transferer", "envoyerPiece", "lierPoste", "oublierPoste", "appairer", "oublierAppareil", "agirPoste", "demanderReleve",
             "connexionPermanente", "exporterPoste", "exporterStats", "ouvrirLien", "copier", "commencerVocal", "historique",
             "ouvrirWhatsapp"));
     /**
@@ -93,8 +94,21 @@ public final class PontWilliams {
     private volatile String numeroCode = "";   // numéro saisi au dernier « Obtenir un code », repris par les renouvellements
     private volatile boolean codeCoupe;
     private volatile String etapeLien = "";
-    private volatile JSONObject dernierStatut, posteConnu, piecePendante, apercuPc, statsBrutes;
+    private volatile JSONObject dernierStatut, posteConnu, apercuPc, statsBrutes;
     private volatile long dernierGeste = Long.MIN_VALUE / 2;
+    /** 3.0.11 : la pièce jointe en attente d'envoi (copie privée), et le fil qui la copie puis la téléverse. */
+    private volatile File pieceFichier;
+    private volatile String pieceMime = "", pieceNom = "";
+    private final ExecutorService envois = Executors.newSingleThreadExecutor();
+    /** 3.0.11 : les messages écrits ont leur propre fil, pour ne jamais attendre derrière le téléversement d'une pièce. */
+    private final ExecutorService textes = Executors.newSingleThreadExecutor();
+    private final AtomicBoolean pieceEnCours = new AtomicBoolean();
+    /** Tient ensemble « pièce jointe » et « pièce en cours d'envoi » : une copie qui finit ne remplace pas celle qui part. */
+    private final Object pieceVerrou = new Object();
+    /** Une seule purge par processus : une activité recréée (police, langue) ne doit pas effacer une pièce qui part. */
+    private static final AtomicBoolean PIECES_PURGEES = new AtomicBoolean();
+    /** Attente d'un message écrit par la page, dont le fil se fige pendant ce temps. */
+    private static final long ATTENTE_ENVOI_MS = 2000;
 
     PontWilliams(Principal activite, Lien lien) {
         this.activite = activite;
@@ -102,6 +116,11 @@ public final class PontWilliams {
         this.direct = LiaisonDirecte.de(activite);
         this.equipage = new Equipage(activite);
         this.prefs = activite.getSharedPreferences("williams", android.content.Context.MODE_PRIVATE);
+        // les copies d'une session précédente (application fermée avant l'envoi), et celle de la 3.0.10
+        if (PIECES_PURGEES.compareAndSet(false, true)) envois.execute(() -> {
+            effacer(new File(activite.getCacheDir(), "pieces"));
+            effacer(new File(activite.getCacheDir(), "piece-williams"));
+        });
         // la liaison a changé : la page relit l'état connu, sans nouvel appel au poste (sinon chaque appel en relance un)
         this.direct.surChangement = () -> activite.runOnUiThread(this::signalerPoste);
         // comme la 2.4.1 : le dernier relevé gardé sur le téléphone s'affiche dès l'ouverture, avant tout réseau
@@ -140,6 +159,12 @@ public final class PontWilliams {
                 case "agents": return agents().toString();
                 case "envoyer": return envoyer(p).toString();
                 case "choisirPiece": return choisirPiece(p).toString();
+                case "envoyerPiece": return envoyerPiece(p).toString();
+                case "retirerPiece": {
+                    if (pieceEnCours.get()) throw new IllegalStateException("La pièce est en cours d'envoi.");
+                    oublierPiece(null);
+                    return new JSONObject().toString();
+                }
                 case "commencerVocal": return commencerVocal(p).toString();
                 case "terminerVocal": return terminerVocal(p).toString();
                 case "pretVisuel": activite.runOnUiThread(activite::pageDessinee); return new JSONObject().toString();
@@ -149,6 +174,7 @@ public final class PontWilliams {
                 case "marquerLus": return marquerLus(p).toString();
                 case "preference": return preference(p).toString();
                 case "ouvrirMedia": return ouvrirMedia(p).toString();
+                case "vignettes": return vignettes(p).toString();
                 case "copier": return copier(p).toString();
                 case "ouvrirLien": return ouvrirLien(p).toString();
                 case "appairer": return appairer(p).toString();
@@ -192,6 +218,7 @@ public final class PontWilliams {
         }
         e.put("pret", lien.pret()).put("appaire", lien.appaire()).put("connecte", lien.connecte()).put("rejeu", lien.rejeu());
         e.put("posteAppaire", direct.appaire()).put("posteRepond", direct.repond());
+        e.put("piece", pieceJson());   // 3.0.11 : la page rechargée retrouve la pièce jointe
         return e;
     }
 
@@ -301,8 +328,55 @@ public final class PontWilliams {
         }
         JSONObject citation = p.optJSONObject("citation");
         String cite = citation != null ? citation.optString("id") : "";
-        String r = Coeur.envoyer(Emotion.composer(prefixe(destinataire), texte, emotionActive()), cite);
-        return messageEnvoye(r);
+        String corps = Emotion.composer(prefixe(destinataire), texte, emotionActive());
+        // 3.0.11 : l'envoi passe sur son propre fil, la page attend 2 s au plus. Pendant que la liaison se refait, le
+        // cœur peut attendre 60 s : la 3.0.10 attendait sur le fil des demandes, la page restait figée puis voyait « La
+        // demande n'a pas abouti » au bout de 30 s (message parfois parti quand même, d'où des doublons au « Réessayer »).
+        // Au-delà de 2 s, l'issue arrive après coup (événement « envoi »), y compris si la demande elle-même est coupée.
+        AtomicBoolean reclame = new AtomicBoolean();
+        Future<String> envoi = textes.submit(() -> {
+            String r = Coeur.envoyer(corps, cite);
+            if (!reclame.compareAndSet(false, true)) {
+                try { execution.execute(() -> finirEnvoiTardif(r, texte, destinataire)); }
+                catch (java.util.concurrent.RejectedExecutionException ignored) { /* activité fermée : le fil se relira */ }
+            }
+            return r;
+        });
+        try {
+            return messageEnvoye(envoi.get(ATTENTE_ENVOI_MS, TimeUnit.MILLISECONDS));
+        } catch (java.util.concurrent.TimeoutException e) {
+            if (reclame.compareAndSet(false, true)) return new JSONObject().put("attente", true);
+            return messageEnvoye(attendre(envoi));
+        } catch (InterruptedException e) {
+            // la demande a dépassé 30 s (fil des demandes occupé) : le message part quand même, son issue suivra
+            reclame.compareAndSet(false, true);
+            throw new IllegalStateException("Envoi en cours : son issue s'affichera dans le fil.");
+        } catch (java.util.concurrent.ExecutionException e) {
+            throw new IllegalStateException("L'envoi a échoué.");
+        }
+    }
+
+    private static String attendre(Future<String> f) {
+        try { return f.get(); } catch (Exception e) { throw new IllegalStateException("L'envoi a échoué."); }
+    }
+
+    /** Issue d'un envoi que la page n'a pas attendu : la bulle, ou le texte rendu en « non envoyé » (Réessayer). */
+    private void finirEnvoiTardif(String r, String texte, String destinataire) {
+        JSONObject e = new JSONObject();
+        try {
+            JSONObject reponse = Lien.lire(r);
+            e.put("type", "envoi").put("destinataire", destinataire);
+            if (reponse.optJSONObject("m") == null) {
+                e.put("etat", "echec").put("texte", texte).put("message", Lien.quelleErreur(reponse));
+            } else {
+                JSONObject m = null;
+                try { m = messageEnvoye(r).optJSONObject("m"); } catch (Exception ignored) { /* parti : la page relit le fil */ }
+                e.put("etat", "envoye").put("m", m);
+            }
+        } catch (JSONException ignored) {
+            return;
+        }
+        activite.runOnUiThread(() -> activite.transmettre(e));
     }
 
     // message vocal : la 2.4.1 n'en envoyait aucun (recherche confirmée), donc pas de format à reprendre ; seul le
@@ -425,32 +499,34 @@ public final class PontWilliams {
 
     /**
      * Ouvre le sélecteur natif de documents (voie sûre de la 2.4.1) : Principal lit le fichier choisi par son
-     * propre résolveur de contenu, hors de la WebView, qui n'a donc pas besoin de l'accès aux contenus. Le choix,
-     * l'envoi et leur issue arrivent après coup par piecePrete(), sur un événement poussé à la page. Le sélecteur
-     * s'ouvre même en mode essai ou hors ligne : verifierEnvoi() ne tranche qu'à l'arrivée du fichier choisi, pour
-     * que le refus se montre au bout du même geste qu'un envoi réel, pas avant que l'utilisateur ait rien choisi.
+     * propre résolveur de contenu, hors de la WebView, qui n'a donc pas besoin de l'accès aux contenus. 3.0.11, comme
+     * la 2.4.1 : choisir ne fait que joindre. La pièce attend dans le champ, la page la montre, et elle part avec le
+     * texte tapé ensuite quand on touche Envoyer (envoyerPiece).
      */
     private JSONObject choisirPiece(JSONObject p) {
-        piecePendante = p;
+        if (pieceEnCours.get()) throw new IllegalStateException("Une pièce est en cours d'envoi : attendez qu'elle soit partie.");
         activite.runOnUiThread(activite::ouvrirSelecteurPiece);
         return new JSONObject();
     }
 
     /** Réponse du sélecteur de document relevée par Principal ; jamais appelé depuis le fil de la page. */
     void piecePrete(Uri uri) {
-        JSONObject p = piecePendante;
-        piecePendante = null;
         if (uri == null) {
-            pousserPiece("echec", "Aucune pièce choisie.");
+            pousserPiece("annulee", "Aucune pièce choisie.");
             return;
         }
-        execution.execute(() -> {
+        pousserPiece("copie", "Préparation de la pièce…");
+        envois.execute(() -> {
             try {
-                JSONObject reponse = envoyerPieceUri(uri, p == null ? new JSONObject() : p);
-                pousserPieceEnvoyee(reponse.optJSONObject("m"));
+                copierPiece(uri);
+                Object piece = pieceJson();
+                activite.runOnUiThread(() -> {
+                    try { activite.transmettre(new JSONObject().put("type", "piece").put("etat", "choisie").put("piece", piece)); }
+                    catch (JSONException ignored) { }
+                });
             } catch (Exception e) {
-                String message = e.getMessage();
-                pousserPiece("echec", message == null || message.trim().isEmpty() ? "L'envoi de la pièce a échoué." : message);
+                // « refusee » et non « echec » : la page ne confond pas ce refus avec l'échec de la pièce qui part
+                pousserPiece("refusee", messageDe(e, "La pièce n'a pas pu être lue."));
             }
         });
     }
@@ -469,26 +545,48 @@ public final class PontWilliams {
         });
     }
 
-    private JSONObject envoyerPieceUri(Uri uri, JSONObject p) throws Exception {
-        File copie = new File(activite.getCacheDir(), "piece-williams");
-        String nom = "document", mime = "application/octet-stream";
+    private static String messageDe(Exception e, String defaut) {
+        String m = e.getMessage();
+        return m == null || m.trim().isEmpty() ? defaut : m;
+    }
+
+    private Object pieceJson() throws JSONException {
+        File f = pieceFichier;
+        if (f == null) return JSONObject.NULL;
+        return new JSONObject().put("nom", pieceNom).put("type", pieceMime).put("taille", f.length()).put("enCours", pieceEnCours.get());
+    }
+
+    /**
+     * Copie privée du document choisi, faite tout de suite (l'accès accordé par le sélecteur ne dure pas), dans un
+     * dossier à elle et sous son nom d'origine : le cœur nomme le document d'après le fichier, et la copie unique
+     * « piece-williams » de la 3.0.10 faisait recevoir un document sans nom ni extension. Remplace la pièce précédente.
+     */
+    private void copierPiece(Uri uri) throws IOException {
+        String nom = null, mime = null;
         long taille = -1;
         try (Cursor c = activite.getContentResolver().query(uri,
                 new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE}, null, null, null)) {
             if (c != null && c.moveToFirst()) {
                 nom = c.getString(0);
-                taille = c.getLong(1);
+                if (!c.isNull(1)) taille = c.getLong(1);
             }
         }
+        if (taille > MAX_PIECE) throw new IOException("La pièce dépasse 64 Mo.");
+        if (pieceEnCours.get()) throw new IOException("Une pièce est en cours d'envoi : attendez qu'elle soit partie.");
+        String propre = nomDeFichier(nom);
         String type = activite.getContentResolver().getType(uri);
         if (type != null && !type.isEmpty()) mime = type;
-        // la taille se vérifie avant l'état de la liaison : une pièce trop grosse le reste hors ligne comme en ligne.
-        if (taille > MAX_PIECE) throw new IOException("La pièce dépasse 64 Mo.");
-        verifierEnvoi();
+        if (mime == null && propre.lastIndexOf('.') > 0) {
+            mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(propre.substring(propre.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT));
+        }
+        File dossier = new File(new File(activite.getCacheDir(), "pieces"), Long.toString(System.nanoTime()));
+        if (!dossier.mkdirs()) throw new IOException("Le dossier d'envoi est indisponible.");
+        File cible = new File(dossier, propre);
+        boolean ok = false;
         try (InputStream in = activite.getContentResolver().openInputStream(uri);
-             OutputStream out = new FileOutputStream(copie)) {
+             OutputStream out = new FileOutputStream(cible)) {
             if (in == null) throw new IOException("La pièce est illisible.");
-            byte[] tampon = new byte[32768];
+            byte[] tampon = new byte[65536];
             long total = 0;
             int n;
             while ((n = in.read(tampon)) >= 0) {
@@ -496,17 +594,175 @@ public final class PontWilliams {
                 if (total > MAX_PIECE) throw new IOException("La pièce dépasse 64 Mo.");
                 out.write(tampon, 0, n);
             }
+            ok = true;
+        } finally {
+            if (!ok) effacer(dossier);
         }
+        synchronized (pieceVerrou) {
+            if (pieceEnCours.get()) {   // un envoi a commencé pendant la copie : il garde sa pièce
+                effacer(dossier);
+                throw new IOException("Une pièce est en cours d'envoi : attendez qu'elle soit partie.");
+            }
+            oublierPiece(null);
+            pieceNom = nom == null || nom.trim().isEmpty() ? propre : nom.trim();
+            pieceMime = mime == null ? "application/octet-stream" : mime;
+            pieceFichier = cible;
+        }
+    }
+
+    /** Le nom d'origine, accents compris ; seuls les caractères interdits dans un nom de fichier sont remplacés. */
+    static String nomDeFichier(String nom) {
+        String s = nom == null ? "" : nom.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").trim();
+        while (s.startsWith(".")) s = s.substring(1);
+        if (s.isEmpty()) s = "piece";
+        // 180 octets au plus (UTF-8) : le système en accepte 255, un nom en caractères non latins dépassait à 120 signes
+        if (s.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 180) {
+            int p = s.lastIndexOf('.');
+            String ext = p > 0 && s.length() - p <= 12 ? s.substring(p) : "", base = s.substring(0, s.length() - ext.length());
+            while (base.length() > 1 && (base + ext).getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 180) {
+                base = base.substring(0, base.length() - Character.charCount(base.codePointBefore(base.length())));
+            }
+            s = base + ext;
+        }
+        return s;
+    }
+
+    /**
+     * 3.0.11 : envoie la pièce choisie avec le texte tapé et la citation en cours. Le téléversement passe sur son
+     * propre fil : la 3.0.10 le faisait sur celui des demandes de la page, qui attendaient alors jusqu'à 30 s chacune
+     * (page figée, puis « La demande n'a pas abouti »). L'issue arrive par l'événement « piece ».
+     */
+    private JSONObject envoyerPiece(JSONObject p) throws JSONException {
+        verifierEnvoi();
         String destinataire = p.optString("destinataire", "techlead");
+        if (!destinataire.matches("techlead|agy|note|kevin|releve|garde|prime|session-[a-z0-9-]+")) {
+            throw new IllegalStateException("Destinataire inconnu.");
+        }
         JSONObject citation = p.optJSONObject("citation");
         String cite = citation != null ? citation.optString("id") : "";
-        String texte = p.optString("texte").trim();
-        try {
-            return messageEnvoye(Coeur.envoyerFichier(copie.getPath(), mime, Emotion.composer(prefixe(destinataire), texte, emotionActive()), cite));
-        } finally {
-            //noinspection ResultOfMethodCallIgnored
-            copie.delete();
+        String legende = Emotion.composer(prefixe(destinataire), p.optString("texte").trim(), emotionActive());
+        File f;
+        String mime;
+        synchronized (pieceVerrou) {
+            f = pieceFichier;
+            mime = pieceMime;
+            if (f == null || !f.isFile()) throw new IllegalStateException("Aucune pièce choisie.");
+            if (!pieceEnCours.compareAndSet(false, true)) throw new IllegalStateException("La pièce est déjà en cours d'envoi.");
         }
+        envois.execute(() -> {
+            String r;
+            byte[] vignette = faireVignette(f, mime);
+            try {
+                r = Coeur.envoyerFichier(f.getPath(), mime, legende, cite);
+            } catch (Exception e) {
+                r = Lien.erreur(messageDe(e, "L'envoi de la pièce a échoué.")).toString();
+            }
+            String reponse = r;
+            try {
+                execution.execute(() -> finirPiece(f, reponse, vignette));
+            } catch (java.util.concurrent.RejectedExecutionException e) {
+                pieceEnCours.set(false);   // l'activité est fermée : rien à montrer
+            }
+        });
+        return new JSONObject().put("enCours", true);
+    }
+
+    /** Sur le fil des messages (bruts) : la bulle envoyée, ou l'échec ; après un échec la pièce reste jointe. */
+    private void finirPiece(File f, String r, byte[] vignette) {
+        try {
+            JSONObject reponse = Lien.lire(r);
+            if (reponse.optJSONObject("m") == null) {
+                pousserPiece("echec", Lien.quelleErreur(reponse));
+                return;
+            }
+            garderVignette(reponse.optJSONObject("m").optString("id"), vignette);
+            oublierPiece(f);
+            JSONObject m = null;
+            try { m = messageEnvoye(r).optJSONObject("m"); } catch (Exception ignored) { /* partie : la page relit le fil */ }
+            pousserPieceEnvoyee(m);
+        } catch (Exception e) {
+            pousserPiece("echec", messageDe(e, "L'envoi de la pièce a échoué."));
+        } finally {
+            pieceEnCours.set(false);
+        }
+    }
+
+    /**
+     * 3.0.11 : le cœur n'attache aucune vignette aux images et vidéos envoyées d'ici, et la galerie les montrait en
+     * simple icône. Celle-ci est faite à l'envoi (192 px au plus, sens de la photo respecté) et gardée sur le téléphone.
+     */
+    private static byte[] faireVignette(File f, String mime) {
+        try {
+            android.graphics.Bitmap b = null;
+            if (mime.startsWith("image/")) {
+                android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+                o.inJustDecodeBounds = true;
+                android.graphics.BitmapFactory.decodeFile(f.getPath(), o);
+                int cote = Math.max(o.outWidth, o.outHeight), echantillon = 1;
+                while (cote / (echantillon * 2) >= 192) echantillon *= 2;
+                o = new android.graphics.BitmapFactory.Options();
+                o.inSampleSize = echantillon;
+                b = android.graphics.BitmapFactory.decodeFile(f.getPath(), o);
+                int sens = new android.media.ExifInterface(f.getPath()).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1);
+                int degres = sens == 6 ? 90 : sens == 3 ? 180 : sens == 8 ? 270 : 0;
+                if (b != null && degres != 0) {
+                    android.graphics.Matrix m = new android.graphics.Matrix();
+                    m.postRotate(degres);
+                    b = android.graphics.Bitmap.createBitmap(b, 0, 0, b.getWidth(), b.getHeight(), m, true);
+                }
+            } else if (mime.startsWith("video/")) {
+                android.media.MediaMetadataRetriever lecteur = new android.media.MediaMetadataRetriever();
+                try {
+                    lecteur.setDataSource(f.getPath());
+                    b = lecteur.getFrameAtTime(0);
+                } finally {
+                    lecteur.release();
+                }
+            }
+            if (b == null) return null;
+            float k = 192f / Math.max(b.getWidth(), b.getHeight());
+            if (k < 1) b = android.graphics.Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * k)), Math.max(1, Math.round(b.getHeight() * k)), true);
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 75, out);
+            return out.toByteArray();
+        } catch (Exception | OutOfMemoryError e) {
+            return null;   // sans vignette, la galerie garde l'icône du type
+        }
+    }
+
+    private File fichierVignette(String id) {
+        return id != null && id.matches("[A-Za-z0-9]{1,64}") ? new File(new File(activite.getFilesDir(), "vignettes"), id + ".jpg") : null;
+    }
+
+    private void garderVignette(String id, byte[] vignette) {
+        File f = fichierVignette(id);
+        if (f == null || vignette == null) return;
+        //noinspection ResultOfMethodCallIgnored
+        f.getParentFile().mkdirs();
+        try (OutputStream out = new FileOutputStream(f)) { out.write(vignette); } catch (IOException ignored) { }
+        // 400 vignettes au plus (6 Ko chacune) : les plus anciennes partent
+        File[] toutes = f.getParentFile().listFiles();
+        if (toutes != null && toutes.length > 400) {
+            java.util.Arrays.sort(toutes, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+            //noinspection ResultOfMethodCallIgnored
+            for (int i = 0; i < toutes.length - 400; i++) toutes[i].delete();
+        }
+    }
+
+    /** Efface la copie de la pièce jointe (f : seulement si c'est encore elle). */
+    private void oublierPiece(File f) {
+        File actuelle = pieceFichier;
+        if (actuelle == null || (f != null && !f.equals(actuelle))) return;
+        pieceFichier = null;
+        effacer(actuelle.getParentFile());
+    }
+
+    private static void effacer(File f) {
+        if (f == null || !f.exists()) return;
+        File[] dedans = f.listFiles();
+        if (dedans != null) for (File x : dedans) effacer(x);
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
     }
 
     private JSONObject reagir(JSONObject p) throws JSONException {
@@ -578,6 +834,40 @@ public final class PontWilliams {
         intention.putStringArrayListExtra(Visionneuse.LISTE_NOMS, noms);
         activite.runOnUiThread(() -> activite.startActivity(intention));
         return new JSONObject();
+    }
+
+    /**
+     * 3.0.11 : les vignettes que WhatsApp joint aux images, vidéos, autocollants et documents (champ « vignette » du
+     * fil, en base64), pour la galerie des Médias ; 60 par demande au plus. Lues dans le fil déjà chargé, sans réseau :
+     * une pièce trop ancienne pour être encore téléchargée garde ainsi son aperçu.
+     */
+    private JSONObject vignettes(JSONObject p) throws JSONException {
+        JSONArray ids = p.optJSONArray("ids");
+        JSONObject out = new JSONObject();
+        for (int i = 0; ids != null && i < ids.length() && i < 60; i++) {
+            JSONObject j = bruts.get(ids.optString(i));
+            Object v = j == null ? null : j.opt("vignette");
+            if (!(v instanceof String) || ((String) v).isEmpty()) v = vignetteGardee(ids.optString(i));
+            if (!(v instanceof String) || ((String) v).isEmpty() || ((String) v).length() > 600_000) continue;
+            String b = (String) v;
+            String type = b.startsWith("iVBOR") ? "png" : b.startsWith("UklGR") ? "webp" : b.startsWith("R0lG") ? "gif" : "jpeg";
+            out.put(ids.optString(i), "data:image/" + type + ";base64," + b);
+        }
+        return new JSONObject().put("vignettes", out);
+    }
+
+    /** La vignette faite à l'envoi d'une pièce partie d'ici, en base64, ou null. */
+    private String vignetteGardee(String id) {
+        File f = fichierVignette(id);
+        if (f == null || !f.isFile() || f.length() > 400_000) return null;
+        try (InputStream in = new FileInputStream(f)) {
+            byte[] b = new byte[(int) f.length()];
+            int lu = 0, n;
+            while (lu < b.length && (n = in.read(b, lu, b.length - lu)) > 0) lu += n;
+            return android.util.Base64.encodeToString(b, 0, lu, android.util.Base64.NO_WRAP);
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     private static boolean contient(JSONArray a, String valeur) {
@@ -761,6 +1051,7 @@ public final class PontWilliams {
         if ("deconnecte".equals(type)) {
             execution.execute(() -> { bruts.clear(); equipage.vider(); });
             Apercu.effacerTout(activite);   // comme la 2.4.1 : plus rien de la conversation ne reste sur le téléphone
+            effacer(new File(activite.getFilesDir(), "vignettes"));   // 3.0.11 : vignettes des pièces envoyées d'ici
             prefs.edit().remove("envois_echec").apply();
             posteConnu = null;
             apercuPc = null;
@@ -1011,5 +1302,7 @@ public final class PontWilliams {
         direct.surChangement = null;
         execution.shutdownNow();
         reseau.shutdownNow();
+        envois.shutdown();   // un téléversement commencé va à son terme
+        textes.shutdown();
     }
 }

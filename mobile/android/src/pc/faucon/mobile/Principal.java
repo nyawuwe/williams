@@ -425,7 +425,6 @@ public final class Principal extends Activity implements Lien.Ecouteur {
         super.onActivityResult(demande, resultat, donnees);
         if (demande == CHOIX_PIECE) {
             Uri u = resultat == RESULT_OK && donnees != null ? donnees.getData() : null;
-            if (u != null) pont.geste();   // choisir une pièce dans le sélecteur du système est le geste qui l'envoie
             pont.piecePrete(u);
         } else if (demande == EXPORT_JSON) {
             if (resultat == RESULT_OK && donnees != null && donnees.getData() != null && exportJson != null) {

@@ -9,8 +9,8 @@
   const LINEAIRE = !!global.CSS?.supports?.('transition-timing-function', 'linear(0, 1)');
   // la courbe échantillonnée : sa part au-delà de 1 (le dépassement) peut ainsi être réduite d'un facteur k, pour ne
   // jamais cogner le bord du conteneur (ni de l'écran) au bout d'une longue course
+  const b = (p1, p2, t) => 3 * p1 * (1 - t) ** 2 * t + 3 * p2 * (1 - t) * t * t + t ** 3;
   const ECHANTILLONS = (() => {
-    const b = (p1, p2, t) => 3 * p1 * (1 - t) ** 2 * t + 3 * p2 * (1 - t) * t * t + t ** 3;
     return Array.from({ length: 41 }, (_, i) => {
       let lo = 0, hi = 1, t = 0.5;
       for (let j = 0; j < 30; j++) { t = (lo + hi) / 2; if (b(0.34, 0.64, t) < i / 40) lo = t; else hi = t; }
@@ -19,6 +19,12 @@
   })();
   const SOMMET = Math.max(...ECHANTILLONS) - 1;   // dépassement maximal, en part de la course (environ 0,098)
   const courbeBornee = (k) => (k >= 1 || !LINEAIRE ? COURBE : `linear(${ECHANTILLONS.map((y) => (y > 1 ? 1 + (y - 1) * k : y).toFixed(4)).join(', ')})`);
+  // les mêmes courbes en fonctions (u de 0 à 1 vers l'avancement) : un morphing en FLIP les échantillonne en images clés
+  const liquide = (k) => (u) => { const i = Math.min(39, Math.floor(u * 40)), y = ECHANTILLONS[i] + (ECHANTILLONS[i + 1] - ECHANTILLONS[i]) * (u * 40 - i);
+    return y > 1 ? 1 + (y - 1) * Math.min(1, k) : y; };
+  const bezier = (x1, y1, x2, y2) => (u) => { let lo = 0, hi = 1, t = u;
+    for (let j = 0; j < 24; j++) { t = (lo + hi) / 2; if (b(x1, x2, t) < u) lo = t; else hi = t; }
+    return b(y1, y2, t); };
   // part du dépassement permise pour une course `course` qui dispose de `libre` px au-delà de sa cible
   const borne = (course, libre) => (Math.abs(course) < 1 ? 1 : Math.min(1, Math.max(0, (libre - 2) / (SOMMET * Math.abs(course)))));
   const px = (v) => v.toFixed(1) + 'px';
@@ -60,12 +66,16 @@
       const liste = boutons(), a = actif(liste);
       if (!a || !visible() || !a.getClientRects().length) { indicateur.style.opacity = '0'; pose = false; return; }
       recopier(liste);
-      const rr = groupe.getBoundingClientRect(), ox = rr.left + groupe.clientLeft, oy = rr.top + groupe.clientTop;
-      const br = boite(a), x = br.left - ox, y = br.top - oy;
-      indicateur.style.width = px(br.width); indicateur.style.height = px(br.height); indicateur.style.opacity = '1';
+      // repère du contenu du groupe : un groupe qui défile de côté (vues du Poste au téléphone) emporte sa pastille.
+      // Mesures ramenées à l'échelle du groupe : pendant le morphing (3.0.11, transform du panneau) les boîtes rendues
+      // sont réduites, et la pastille posée à ce moment gardait pour de bon la taille et la place de l'animation.
+      const rr = groupe.getBoundingClientRect(), sx = groupe.offsetWidth ? rr.width / groupe.offsetWidth : 1, sy = groupe.offsetHeight ? rr.height / groupe.offsetHeight : 1;
+      const loc = (r) => ({ left: (r.left - rr.left) / sx - groupe.clientLeft + groupe.scrollLeft, top: (r.top - rr.top) / sy - groupe.clientTop + groupe.scrollTop, width: r.width / sx, height: r.height / sy });
+      const br = boite(a), la = loc(br), x = la.left, y = la.top;
+      indicateur.style.width = px(la.width); indicateur.style.height = px(la.height); indicateur.style.opacity = '1';
       if (forme) matiere.style.borderRadius = forme(a);
       // la copie suit la géométrie des vrais boutons même quand la cible ne bouge pas (le groupe peut s'élargir dessous)
-      liste.forEach((b, i) => { const r = boite(b); Object.assign(copies[i].style, { left: px(r.left - ox), top: px(r.top - oy), width: px(r.width), height: px(r.height) }); });
+      liste.forEach((b, i) => { const r = loc(boite(b)); Object.assign(copies[i].style, { left: px(r.left), top: px(r.top), width: px(r.width), height: px(r.height) }); });
       const c = cle ? cle() : liste.indexOf(a), cible = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
       if (pose && c === cleVue && cible === cibleVue) return;
       const glisse = pose && c !== cleVue && !reduit.matches;
@@ -161,5 +171,14 @@
     setTimeout(() => { const n = document.querySelector(r.sig); if (n && !n.matches(EXCLUS)) rebondir(n); }, 0);
   });
 
-  global.Liquide = { COURBE, SOMMET, courbeBornee, borne, glisseur, rebondir };
+  // 3.0.11 : une rangée qui défile de côté efface le bord derrière lequel il reste des choix (classe .bords, index.html)
+  function bords(el) {
+    const maj = () => {
+      el.style.setProperty('--g', el.scrollLeft > 1 ? '28px' : '0px');
+      el.style.setProperty('--d', el.scrollLeft + el.clientWidth < el.scrollWidth - 1 ? '28px' : '0px');
+    };
+    el.classList.add('bords'); el.addEventListener('scroll', maj, { passive: true }); new ResizeObserver(maj).observe(el);
+  }
+
+  global.Liquide = { COURBE, SOMMET, courbeBornee, borne, liquide, bezier, glisseur, rebondir, bords };
 })(window);

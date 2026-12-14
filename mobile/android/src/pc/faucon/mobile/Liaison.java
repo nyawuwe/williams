@@ -98,7 +98,7 @@ public final class Liaison extends Service {
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification n = new Notification.Builder(this, code ? CANAL_CODE : CANAL)
                 .setSmallIcon(R.drawable.ic_notif)
-                .setColor(Jetons.VERT)
+                .setColor(Jetons.BOULE)
                 .setContentTitle(code ? "Williams attend ton code" : "Williams reste connecté")
                 .setContentText(code ? "Saisis le code dans WhatsApp : la connexion reste ouverte."
                         : "Pour te notifier quand un agent répond. Réglable dans l'onglet PC.")

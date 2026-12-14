@@ -19,6 +19,7 @@ final class Jetons {
     static final int DISCRET = 0xff6b6f75;      // heures, légendes
     static final int FILET = 0x1417191c;        // séparateurs, contours
     static final int VERT = 0xff0f6e56;         // seul accent : action principale, lien, sélection
+    static final int BOULE = 0xffb8485f;        // 3.0.11 : teinte des notifications, le halo de Williams (240 120 140) assombri, 5,1:1
     static final int VERT_DOUX = 0xffe6f2ed;    // bulles de Kevin
     static final int OCRE = 0xff8a560e;         // donnée ancienne (texte)
     static final int OK = 0xff1f8a4c;

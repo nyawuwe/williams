@@ -4,6 +4,22 @@ Les versions de Williams pour Android, de la plus récente à la plus ancienne. 
 `v<version>` dans le dépôt et son APK signée dans les [Releases](https://github.com/nyawuwe/williams/releases).
 Le code de version Android croît d’une version à l’autre : c’est le premier argument de `mobile/construire-2.sh`.
 
+## 3.0.11 (14/12/2026, code de version 20)
+
+- Changer de panneau saccade nettement moins, surtout depuis la discussion en pleine largeur : le panneau change de
+  forme d’un seul bloc au lieu de refaire sa mise en page à chaque image. L’ouverture de la pastille de l’Accueil
+  demande moins de travail.
+- Le Poste prend le style des autres panneaux : boutons à l’encre, barre des cinq vues sur une seule ligne avec la
+  pastille glissante, un seul accent.
+- Pièce jointe : le trombone est visible au téléphone. Le document choisi attend au-dessus du champ, avec son nom,
+  sa nature et sa taille, et part avec le texte quand on touche Envoyer, sous son vrai nom. Un échec garde la pièce
+  et rend le texte.
+- Un message envoyé pendant que la liaison se refait ne fige plus la page : la bulle arrive quand il est parti, ou
+  « non envoyé » avec Réessayer.
+- Les notifications portent la boule de Williams et son halo, en rose.
+- Médias : une grille serrée de vignettes carrées, rangées par mois, avec les vraies images ; les autocollants vont
+  avec les images.
+
 ## 3.0.10 (13/12/2026, code de version 19)
 
 - Le Poste pilote le PC relié, en cinq vues : Relevé (état, ce qui consomme, onglets du navigateur, conseils,

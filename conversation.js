@@ -92,6 +92,8 @@
           '<div class="conv-flottant"><button type="button" class="conv-bas" aria-label="Aller au bas du fil" hidden>' + icone('<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>') + '<span data-nouveaux-flottant></span></button></div>' +
           '<p class="conv-vide" hidden>Aucun message ne correspond à cette recherche.</p>' +
           '<div class="conv-citation" hidden><span class="conv-citation-texte"></span><button type="button" class="conv-citation-retirer" aria-label="Retirer la citation">' + icone('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>') + '</button></div>' +
+          '<div class="conv-jointe" hidden><span class="conv-jointe-icone">' + ICONE_PIECE + '</span><span class="conv-jointe-texte"><span class="conv-jointe-nom"></span><span class="conv-jointe-info"></span></span>' +
+            '<button type="button" class="conv-citation-retirer conv-jointe-retirer" aria-label="Retirer la pièce">' + icone('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>') + '</button></div>' +
           '<div class="conv-part" hidden><p class="conv-part-ligne"></p><p class="conv-part-consigne" hidden></p></div>' +
           '<div class="conv-aperçu" role="status"></div>' +
           '<form class="conv-saisie" autocomplete="off"><div class="conv-champ">' +
@@ -141,6 +143,7 @@
     const pieces = conteneur.querySelector('.conv-pieces');
     const detail = conteneur.querySelector('.conv-detail');
     const citation = conteneur.querySelector('.conv-citation');
+    const jointe = conteneur.querySelector('.conv-jointe');
     const apercu = conteneur.querySelector('.conv-aperçu');
     const vide = conteneur.querySelector('.conv-vide');
     const barreRecherche = conteneur.querySelector('[data-recherche]');
@@ -732,6 +735,10 @@
     // ---------- échange ----------
     const historique = [];
     let occupe = false, retourNeutre = 0;
+    // 3.0.11, comme la 2.4.1 : la pièce choisie attend au-dessus du champ (pieceJointe) et part avec le texte quand on
+    // touche Envoyer ; pieceEnvoi garde ce texte jusqu'à l'issue, pour le rendre au champ si l'envoi échoue
+    let pieceJointe = REEL ? SOURCE.etat().piece || null : null, pieceEnvoi = pieceJointe?.enCours ? { texte: '' } : null;
+    let pieceCopie = false;   // le document choisi est en cours de copie : Envoyer attend qu'il soit joint
     // 3.0.10, comme la 2.4.1 : « Part ainsi » montre ce qui part vraiment (préfixe, citation) et, en entier, la consigne
     // d'émotion que l'envoi ajoute ; le pont la compose comme à l'envoi (Emotion.composer)
     const partAinsi = conteneur.querySelector('.conv-part');
@@ -752,7 +759,7 @@
     const planifierPartAinsi = () => { clearTimeout(minuteriePart); minuteriePart = setTimeout(majPartAinsi, 120); };
     const majEnvoi = () => {
       planifierPartAinsi();
-      const vide = !champ.value.trim();
+      const vide = !champ.value.trim() && !(pieceJointe && !pieceEnvoi);
       envoi.disabled = occupe || vide;
       // comme WhatsApp : champ vide, le micro prend la place du bouton d'envoi ; il reste là tant qu'il enregistre
       if (microConv) {
@@ -780,6 +787,30 @@
       donnees: () => ({ destinataire: destinataire.value, citation: citationActive }),
       envoye: (m) => { ajouterEnvoye(m); citation.hidden = true; citationActive = null; options.statut('repos'); },
     });
+    const genrePiece = (t = '') => t.startsWith('image/') ? 'Image' : t.startsWith('video/') ? 'Vidéo' : t.startsWith('audio/') ? 'Audio' : t === 'application/pdf' ? 'PDF' : 'Document';
+    const taillePiece = (o) => !(o > 0) ? '' : o < 1024 * 1024 ? `${Math.max(1, Math.round(o / 1024))}${f}Ko` : `${(o / 1024 / 1024).toLocaleString('fr', { maximumFractionDigits: 1 })}${f}Mo`;
+    function montrerPiece() {
+      jointe.hidden = !pieceJointe;
+      if (!pieceJointe) return;
+      jointe.querySelector('.conv-jointe-nom').textContent = pieceJointe.nom || 'Pièce';
+      jointe.querySelector('.conv-jointe-info').textContent = pieceEnvoi ? 'Envoi en cours' : [genrePiece(pieceJointe.type), taillePiece(pieceJointe.taille)].filter(Boolean).join(', ');
+      jointe.querySelector('.conv-jointe-retirer').hidden = Boolean(pieceEnvoi);
+    }
+    function envoyerPiece(texte) {
+      const cit = citationActive;
+      try { SOURCE.changement('piece', { texte, citation: cit, destinataire: destinataire.value }); }
+      catch (erreur) { apercu.textContent = erreur.message; return; }
+      pieceEnvoi = { texte };
+      oublierBrouillon(destinataire.value);
+      champ.value = ''; ajusterHauteur(); citation.hidden = true; citationActive = null;
+      apercu.textContent = 'La pièce part. Vous pouvez continuer à écrire.';
+      montrerPiece(); majEnvoi();
+    }
+    jointe.querySelector('.conv-jointe-retirer').addEventListener('click', () => {
+      try { SOURCE.retirerPiece(); } catch (erreur) { apercu.textContent = erreur.message; return; }
+      pieceJointe = null; montrerPiece(); majEnvoi(); champ.focus();
+    });
+    montrerPiece();
     majEnvoi(); ajusterHauteur();   // synchronise bouton et hauteur avec le champ tel qu'il est déjà rempli (brouillon restauré plus haut)
 
     if (!REEL) {
@@ -809,11 +840,20 @@
     }
     async function envoyer(texte) {
       texte = texte.trim();
+      if (REEL && pieceCopie) { apercu.textContent = 'La pièce se prépare : un instant.'; return; }
+      if (REEL && pieceJointe && !pieceEnvoi) { envoyerPiece(texte); return; }
       if (!texte || occupe) return;
       if (REEL) {
         occupe = true; majEnvoi();
         try {
           const m = SOURCE.changement('message', { texte, citation: citationActive, destinataire: destinataire.value });
+          if (m?.attente) {   // 3.0.11 : la liaison se refait ; l'issue arrive par l'évènement 'envoi'
+            oublierBrouillon(destinataire.value);
+            champ.value = ''; ajusterHauteur(); citation.hidden = true; citationActive = null;
+            apercu.textContent = 'Envoi en cours : la bulle s’affichera ici dès que le message sera parti.';
+            options.choisirEmotion('ecoute');
+            return;
+          }
           // comme dans la démo : une recherche en cours ne cache pas le message qu'on vient d'envoyer
           if (recherche) { recherche = ''; barreRecherche.value = ''; appliquerFiltres(); }
           apparaitre(messageElement(m));
@@ -975,8 +1015,9 @@
     // hors de la WebView : le choix, la copie privée et l'envoi se font côté Java, et leur issue arrive par un
     // événement poussé (voir evenement, plus bas). Dans la démo web, le <input type=file> du navigateur suffit.
     function choisirPieceReelle() {
+      if (pieceEnvoi) { apercu.textContent = 'Une pièce est en cours d’envoi : attendez qu’elle soit partie.'; return; }
       try {
-        SOURCE.choisirPiece({ texte: champ.value.trim(), citation: citationActive, destinataire: destinataire.value });
+        SOURCE.choisirPiece({});
         apercu.textContent = 'Choisissez une pièce dans le sélecteur du système.';
       } catch (erreur) { apercu.textContent = erreur.message; }
     }
@@ -1118,18 +1159,50 @@
       } else if (e.type === 'etat' || e.type === 'pret' || e.type === 'deconnecte') {
         enLigne = SOURCE.etat().connecte || SOURCE.etat().rejeu; majBandeau();
         boutonHorsLigne.textContent = SOURCE.etat().rejeu ? 'Conversation rejouée' : enLigne ? 'Liaison en ligne' : 'Hors ligne';
+      } else if (e.type === 'envoi') {
+        // 3.0.11 : issue d'un message que la page n'a pas attendu (liaison lente) : sa bulle, ou « non envoyé »
+        if (e.etat === 'envoye') {
+          const id = e.m?.id;
+          if (id != null && !fil.querySelector(`[data-id="${CSS.escape(String(id))}"]`)) {
+            afficherListe([e.m]); apparaitre(fil.querySelector(`[data-id="${CSS.escape(String(id))}"]`));
+          }
+          apercu.textContent = 'Message envoyé.';
+          if (e.destinataire && e.destinataire !== 'kevin') debutAttente(); else options.statut('repos');
+        } else {
+          const x = { id: `echec-${Date.now().toString(36)}`, texte: e.texte || '', citation: null, destinataire: e.destinataire || destinataire.value, ts: Date.now(), erreur: e.message || '' };
+          echecs.push(x); garderEchecs(); apparaitre(bulleEchec(x)); defiler();
+          apercu.textContent = `Non envoyé${f}: ${x.erreur} Le message reste dans le fil : touchez-le pour réessayer ou le supprimer.`;
+        }
       } else if (e.type === 'piece') {
         // issue du sélecteur natif ouvert par choisirPieceReelle : pièce envoyée (la bulle arrive comme un message),
         // mode essai, refus, trop grosse ou sélecteur annulé (tout dans e.message, préparé côté pont).
-        if (e.etat === 'envoyee' && e.m) {
-          const id = e.m.id;
-          if (!fil.querySelector(`[data-id="${CSS.escape(String(id))}"]`)) {
+        if (e.etat === 'copie') {
+          pieceCopie = true; apercu.textContent = e.message || 'Préparation de la pièce…';
+        } else if (e.etat === 'refusee') {
+          // la copie d'un nouveau document a échoué : la pièce déjà jointe (ou en cours d'envoi) ne bouge pas
+          pieceCopie = false; apercu.textContent = e.message || 'La pièce n’a pas pu être lue.';
+        } else if (e.etat === 'choisie' && e.piece) {
+          // choisie depuis Outils (téléphone) : retour au fil, où la pièce attend au-dessus du champ
+          pieceCopie = false; pieceJointe = e.piece; apercu.textContent = ''; montrerPiece(); majEnvoi();
+          if (racineConv.dataset.vue !== 'fil') montrerVue('fil');
+        } else if (e.etat === 'envoyee') {
+          const id = e.m?.id;
+          if (id != null && !fil.querySelector(`[data-id="${CSS.escape(String(id))}"]`)) {
             afficherListe([e.m]); apparaitre(fil.querySelector(`[data-id="${CSS.escape(String(id))}"]`));
           }
           afficherEpingles(); afficherPieces();
+          pieceJointe = null; pieceEnvoi = null; montrerPiece(); majEnvoi();
           apercu.textContent = 'Pièce envoyée.';
+        } else if (e.etat === 'annulee') {
+          if (!pieceJointe) apercu.textContent = '';
         } else {
-          apercu.textContent = e.message || 'L’envoi de la pièce a échoué.';
+          // l'envoi a échoué : la pièce reste jointe, le texte revient dans le champ s'il est vide
+          if (pieceEnvoi) {
+            if (pieceEnvoi.texte && !champ.value.trim()) { champ.value = pieceEnvoi.texte; ajusterHauteur(); }
+            pieceEnvoi = null;
+          }
+          montrerPiece(); majEnvoi();
+          apercu.textContent = (e.message || 'L’envoi de la pièce a échoué.') + (pieceJointe ? ' La pièce reste jointe : touchez Envoyer pour réessayer.' : '');
         }
       }
       majBas();

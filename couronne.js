@@ -166,7 +166,9 @@
       clearTimeout(attenteVerre.get(el));
       if (!w && !h) continue;   // masqué : il garde son filtre pour sa prochaine apparition
       if (w < 2 * B || h < 2 * B) { el.style.removeProperty('--refraction'); delete el.dataset.verreTaille; continue; }
-      attenteVerre.set(el, setTimeout(() => reconstruireVerre(el, w, h), 90));
+      // 3.0.11 : pendant un morphing (data-morphe), le verre garde le flou simple ; son filtre se refait après
+      const essai = () => { if (el.hasAttribute('data-morphe')) attenteVerre.set(el, setTimeout(essai, 120)); else reconstruireVerre(el, w, h); };
+      attenteVerre.set(el, setTimeout(essai, 90));
     }
   });
   function reconstruireVerre(el, w, h) {
@@ -291,8 +293,8 @@
   const jauge = (p) => `<span class="jauge" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, Number(p) || 0))}%"></i></span>`;
   const ligne = (icone, titre, detail, droite = '') => `<li class="ligne"><span class="puce">${svg(icone)}</span>` +
     `<span class="texte"><span class="titre-ligne">${echapper(titre)}</span>${detail}</span>${droite}</li>`;
-  const ICONE_TYPE = (m) => ({ image: I.galerie, video: I.video, audio: I.audio }[m.type]) || (m.piece?.type === 'PDF' ? I.pdf : m.piece?.type === 'HTML' ? I.html : I.fichier);
-  const GENRE = (m) => m.type === 'image' ? 'Images' : m.type === 'video' ? 'Vidéos' : m.type === 'audio' ? 'Audio' : m.piece?.type === 'PDF' ? 'PDF' : m.piece?.type === 'HTML' ? 'HTML' : 'Documents';
+  const ICONE_TYPE = (m) => ({ image: I.galerie, sticker: I.galerie, video: I.video, audio: I.audio }[m.type]) || (m.piece?.type === 'PDF' ? I.pdf : m.piece?.type === 'HTML' ? I.html : I.fichier);
+  const GENRE = (m) => m.type === 'image' || m.type === 'sticker' ? 'Images' : m.type === 'video' ? 'Vidéos' : m.type === 'audio' ? 'Audio' : m.piece?.type === 'PDF' ? 'PDF' : m.piece?.type === 'HTML' ? 'HTML' : 'Documents';
   // vignette dessinée : deux teintes par type, pour qu'une galerie de démonstration ne soit pas une liste d'icônes
   const TEINTES = { Images: ['#f9c4d2', '#fde7b0'], Vidéos: ['#c9d7ff', '#d9c8ff'], Audio: ['#c8f0de', '#d6ecff'], PDF: ['#ffd4c2', '#ffe9d6'], HTML: ['#d7e9ff', '#e4f7ef'], Documents: ['#e9e4f7', '#f4eee2'] };
 
@@ -301,7 +303,10 @@
     // la réfraction par filtre SVG en arrière-plan n'existe que dans les moteurs Chromium ; ailleurs, flou et éclat seuls
     if (/Chrome\/\d/.test(navigator.userAgent)) document.documentElement.classList.add('refraction');
     const reduit = matchMedia('(prefers-reduced-motion: reduce)');
-    const large = () => innerWidth >= 820;
+    // innerWidth relu à chaque image par pousser() forçait une mise en page (profil de la 3.0.10) : lu au redimensionnement
+    let estLarge = innerWidth >= 820;
+    addEventListener('resize', () => { estLarge = innerWidth >= 820; });
+    const large = () => estLarge;
     const finePointe = matchMedia('(pointer: fine)');
 
     // ---------- dock et couronne ----------
@@ -409,34 +414,58 @@
       placerIndicateur();   // glisse si l'onglet actif vient de changer, se pose d'un coup sinon
     }
     // ---------- panneau morphique : il grandit depuis le bouton touché et s'y referme (comme sur l'ordinateur) ----------
-    // poserVue() pose déjà la forme de repos (cible) ; morpher() rejoue juste, par-dessus, une transition de forme
-    // entre le rectangle de départ et celui de repos. N'anime jamais transform ni opacity du panneau lui-même :
-    // ces deux propriétés restent au seul calcul de pousser(), piloté image par image par le rendu de Williams.
+    // 3.0.11, en FLIP : poserVue() pose le panneau UNE fois à sa forme de repos, puis seule sa transformation (origine
+    // en haut à gauche) le fait partir de l'ancienne forme. En 3.0.10, left, top, width et height s'animaient : à chaque
+    // image, tout le contenu était remis en page (les bulles de la Discussion recoupées à chaque largeur) et chaque
+    // ResizeObserver du panneau (fil, pastilles des groupes, verre) relançait des lectures forcées. Chaque axe garde sa
+    // courbe et son décalage (images clés échantillonnées). Le rayon s'anime à part, compensé par l'échelle (r / sx en
+    // largeur, r / sy en hauteur) : une peinture du seul panneau, jamais une mise en page. Pendant le mouvement, le verre
+    // passe au flou simple (data-morphe) : la réfraction SVG n'est ni recalculée à chaque image ni refaite en route.
+    // pousser() garde la propriété translate, appliquée par-dessus cette transformation, et l'opacité.
     const rectDe = (el) => { const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height, r: Math.min(b.width, b.height) / 2 }; };
     let animsV = [];
-    function morpher(de, vers, ouvrir, attente = 0) {
+    function morpher(de, vers, ouvrir, fondreCadre = true) {
       animsV.forEach((a) => a.cancel()); animsV = [];
+      delete vue.dataset.morphe;
       if (reduit.matches) return;
-      // attente : la forme du panneau attend ce délai (son contenu, non) ; fill backwards la tient à l'ancienne d'ici là
-      const jouer = (el, images, duree, delai, courbe) => animsV.push(el.animate(images, { duration: duree, delay: delai + (el === vue ? attente : 0), easing: courbe, fill: 'backwards' }));
+      const L = cible;   // la forme posée : celle d'arrivée à l'ouverture, la forme de repos à la fermeture
+      const { liquide, bezier, courbeBornee, borne } = global.Liquide, W = innerWidth, H = innerHeight;
+      const jouer = (el, images, duree, delai, courbe, remplir = 'backwards') => { const a = el.animate(images, { duration: duree, delay: delai, easing: courbe, fill: remplir }); animsV.push(a); return a; };
+      let axes;   // [départ, durée, courbe] : x (gauche et largeur), y (haut et hauteur), r (rayon)
       if (ouvrir) {
         // même courbe liquide que les pastilles (liquide.js) : le panneau dépasse un peu sa forme de repos puis s'y
         // pose. Chaque bord ne dépasse que de la place qu'il a jusqu'au bord de l'écran, et de 24 px au plus : sur un
         // panneau de 600 px, le dépassement plein de la courbe (un dixième de la course) ferait 50 px, un rebond de balle.
-        const { courbeBornee, borne } = global.Liquide, W = innerWidth, H = innerHeight;
         const bord = (course, avant, apres) => borne(course, Math.min(26, course < 0 ? avant : apres));
         const kx = Math.min(bord(vers.x - de.x, vers.x, W), bord(vers.x + vers.w - de.x - de.w, W, W - vers.x - vers.w));
         const ky = Math.min(bord(vers.y - de.y, vers.y, H), bord(vers.y + vers.h - de.y - de.h, H, H - vers.y - vers.h));
-        jouer(vue, { left: [px(de.x), px(vers.x)], width: [px(de.w), px(vers.w)] }, 460, 0, courbeBornee(kx));
-        jouer(vue, { top: [px(de.y), px(vers.y)], height: [px(de.h), px(vers.h)] }, 500, 70, courbeBornee(ky));
-        jouer(vue, { borderRadius: [rayon(de), rayon(vers)] }, 520, 0, 'ease-in-out');
-        if (!attente) jouer(cadre, { opacity: [0, 1], transform: ['translateY(8px)', 'none'] }, 260, 320, 'ease-out');
+        axes = { x: [0, 460, liquide(kx)], y: [70, 500, liquide(ky)], r: [0, 520, bezier(0.42, 0, 0.58, 1)] };
+        if (fondreCadre) jouer(cadre, { opacity: [0, 1], transform: ['translateY(8px)', 'none'] }, 260, 320, 'ease-out');
       } else {
-        jouer(cadre, { opacity: [getComputedStyle(cadre).opacity, 0] }, 160, 0, 'ease-in');
-        jouer(vue, { top: [px(de.y), px(vers.y)], height: [px(de.h), px(vers.h)] }, 440, 0, 'cubic-bezier(.5,0,.2,1)');
-        jouer(vue, { left: [px(de.x), px(vers.x)], width: [px(de.w), px(vers.w)] }, 480, 70, 'cubic-bezier(.45,0,.15,1.08)');
-        jouer(vue, { borderRadius: [rayon(de), rayon(vers)] }, 480, 0, 'ease-in-out');
+        jouer(cadre, { opacity: [getComputedStyle(cadre).opacity, 0] }, 160, 0, 'ease-in', 'both');
+        axes = { y: [0, 440, bezier(0.5, 0, 0.2, 1)], x: [70, 480, bezier(0.45, 0, 0.15, 1.08)], r: [0, 480, bezier(0.42, 0, 0.58, 1)] };
       }
+      const T = Math.max(...Object.values(axes).map(([d, t]) => d + t)), N = Math.ceil(T / 16);
+      const av = (a, t) => a[2](Math.min(1, Math.max(0, (t - a[0]) / a[1])));
+      const mix = (a, b, u) => a + (b - a) * u;
+      const coins = (c) => [c.r, c.r, c.rb ?? c.r, c.rb ?? c.r];
+      const forme = [], rayons = [];
+      for (let i = 0; i <= N; i++) {
+        const t = T * i / N, ux = av(axes.x, t), uy = av(axes.y, t), ur = av(axes.r, t);
+        const x = mix(de.x, vers.x, ux), y = mix(de.y, vers.y, uy), sx = Math.max(0.01, mix(de.w, vers.w, ux) / L.w), sy = Math.max(0.01, mix(de.h, vers.h, uy) / L.h);
+        const r = coins(de).map((v, j) => mix(v, coins(vers)[j], ur));
+        forme.push({ offset: i / N, transform: `translate(${(x - L.x).toFixed(2)}px, ${(y - L.y).toFixed(2)}px) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})` });
+        rayons.push({ offset: i / N, borderRadius: r.map((v) => (v / sx).toFixed(1) + 'px').join(' ') + ' / ' + r.map((v) => (v / sy).toFixed(1) + 'px').join(' ') });
+      }
+      // la fermeture tient la forme du dock jusqu'à ce que le panneau ait disparu (terminerFermeture annule)
+      vue.dataset.morphe = '';
+      const a = jouer(vue, forme, T, 0, 'linear', ouvrir ? 'backwards' : 'both');
+      // le rayon ne s'anime que si la forme change vraiment d'échelle (depuis le dock, vers lui, vers les Réglages) :
+      // il repeint le panneau et son contenu à chaque image. D'une partie à l'autre (8 px de marge en plus ou en
+      // moins), il prend sa valeur d'un coup, sous le mouvement
+      if (Math.abs(de.w / L.w - 1) > 0.15 || Math.abs(de.h / L.h - 1) > 0.15 || Math.abs(vers.w / L.w - 1) > 0.15 || Math.abs(vers.h / L.h - 1) > 0.15)
+        jouer(vue, rayons, T, 0, 'linear', ouvrir ? 'backwards' : 'both');
+      if (ouvrir) a.finished.then(() => { delete vue.dataset.morphe; }, () => {});
     }
     poserVue();
     const dockRepos = () => ({ x: innerWidth / 2 - DOCK.l / 2, y: innerHeight - (large() ? 46 : 38) - DOCK.h, w: DOCK.l, h: DOCK.h });
@@ -469,30 +498,37 @@
       animsC.forEach((a) => a.cancel()); animsC = [];
       couronne.dataset.ouverte = String(oui); couronne.inert = !oui;
       rond.setAttribute('aria-expanded', String(oui));
+      // 3.0.11 : visibility n'est plus dans les images clés. Propriété non composable, elle faisait jouer les six
+      // animations (transform et opacity comprises) par le fil principal, image par image, sous le rendu de Williams ;
+      // data-bouge garde les pastilles visibles le temps du mouvement, et le compositeur joue le reste seul.
+      couronne.dataset.bouge = '';
+      const finir = () => Promise.all(animsC.map((a) => a.finished)).then(() => { delete couronne.dataset.bouge; }, () => {});
       if (reduit.matches) {
-        animsC = pastilles.map((p) => p.animate({ opacity: oui ? [0, 1] : [1, 0], visibility: ['visible', 'visible'] }, { duration: 220, fill: 'backwards' }));
+        animsC = pastilles.map((p) => p.animate({ opacity: oui ? [0, 1] : [1, 0] }, { duration: 220, fill: 'backwards' }));
+        finir();
         return;
       }
       pastilles.forEach((p, i) => {
-        const [x, y] = POSITIONS[i], [tr, op] = depart[i], vu = 'visible';
+        const [x, y] = POSITIONS[i], [tr, op] = depart[i];
         const images = oui
-          ? [{ transform: tr, opacity: op, visibility: vu },
-            { transform: `translate(${x * 0.55}px, ${y * 0.6}px) scale(.86, 1.1)`, opacity: 1, offset: 0.4, visibility: vu },
-            { transform: `translate(${x}px, ${y}px) scale(1.04, .97)`, offset: 0.76, visibility: vu },
-            { transform: `translate(${x}px, ${y}px)`, visibility: vu }]
-          : [{ transform: tr, opacity: op, visibility: vu },
-            { transform: `translate(${x * 0.45}px, ${y * 0.5}px) scale(.88, 1.08)`, opacity: 1, offset: 0.5, visibility: vu },
-            { transform: 'translate(0px, 0px) scale(.3)', opacity: 0, visibility: vu }];
+          ? [{ transform: tr, opacity: op },
+            { transform: `translate(${x * 0.55}px, ${y * 0.6}px) scale(.86, 1.1)`, opacity: 1, offset: 0.4 },
+            { transform: `translate(${x}px, ${y}px) scale(1.04, .97)`, offset: 0.76 },
+            { transform: `translate(${x}px, ${y}px)` }]
+          : [{ transform: tr, opacity: op },
+            { transform: `translate(${x * 0.45}px, ${y * 0.5}px) scale(.88, 1.08)`, opacity: 1, offset: 0.5 },
+            { transform: 'translate(0px, 0px) scale(.3)', opacity: 0 }];
         const centre = i === 2 || i === 3;   // les deux du milieu partent les premières et rentrent les dernières
         animsC.push(p.animate(images, oui
           ? { duration: 460, delay: centre ? 0 : 40 + 20 * Math.abs(i - 2.5), easing: 'cubic-bezier(.3,1.2,.5,1)', fill: 'backwards' }
           : { duration: 280, delay: centre ? 40 : 0, easing: 'cubic-bezier(.45,-0.2,.75,0)', fill: 'backwards' }));
       });
+      finir();
     }
 
     // ---------- panneau : il prend la place que Williams libère ----------
     // Le rendu de Williams appelle pousser() à chaque image avec le bord de sa silhouette : le panneau glisse juste
-    // assez pour ne jamais la toucher, et paraît à mesure que la place se libère. Seuls transform et opacity changent.
+    // assez pour ne jamais la toucher, et paraît à mesure que la place se libère. Seuls translate et opacity changent.
     let derniere = { dx: -1, dy: -1, o: -1, r: -1 };
     function pousser(b) {
       if (!partie && !fermeture) return;
@@ -506,7 +542,7 @@
       const o = 1 - lisse(0.04, 0.32, part);
       // la navigation paraît quand la boule est presque posée, une pastille après l'autre
       const r = lisse(0.72, 1, b.avancement);
-      if (Math.abs(dx - derniere.dx) > 0.05 || Math.abs(dy - derniere.dy) > 0.05) vue.style.transform = dx || dy ? `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)` : '';
+      if (Math.abs(dx - derniere.dx) > 0.05 || Math.abs(dy - derniere.dy) > 0.05) vue.style.translate = dx || dy ? `${dx.toFixed(1)}px ${dy.toFixed(1)}px` : '';
       if (Math.abs(o - derniere.o) > 0.002) vue.style.opacity = o.toFixed(3);
       if (Math.abs(r - derniere.r) > 0.002) rail.style.opacity = lisse(0, 0.3, r).toFixed(3);   // le verre de la navigation précède ses pastilles
       if (Math.abs(r - derniere.r) > 0.002) onglets.forEach((g, i) => {
@@ -530,6 +566,9 @@
     let dernierOrigine = null;
     function afficher(c, origine) {
       if (partie === c && !fermeture) { fermer(true); return; }   // l'onglet actif ramène Williams au centre
+      // la forme à l'écran se lit AVANT toute écriture : lue après le changement de contenu, elle forçait une mise en
+      // page entière de la nouvelle partie à l'ancienne taille, puis une seconde à la nouvelle, dans la même image
+      const visible = partie && !fermeture ? rectDe(vue) : null;
       if (REEL && partie === 'poste' && c !== 'poste') posteReel.fermer();
       if (REEL && c === 'poste') {
         SOURCE.actualiserPoste(); posteReel.ouvrir();
@@ -548,7 +587,7 @@
       ouvrirCouronne(false);
       basEl.dataset.masque = 'true'; basEl.inert = true; delete basEl.dataset.retour;
       rail.inert = false; rail.dataset.visible = 'true';
-      placerIndicateur();   // le rail vient de devenir visible : capter sa vraie géométrie, posée d'un coup
+      if (!deja) placerIndicateur();   // le rail vient de devenir visible : capter sa vraie géométrie, posée d'un coup
       if (deja) {
         // panneau déjà ouvert : seul le contenu change, sauf en entrant dans les Réglages ou en en sortant sur grand
         // écran, où le panneau change de forme (colonne à droite, ou toute la place). Au téléphone, la Discussion est
@@ -557,10 +596,15 @@
         // privait la pastille de la barre d'images pendant sa glissade (16 à 23 images au lieu de 20 à 22,
         // essais/mesures/3.0.9/navbar-mesures.txt) : il attend que la pastille soit posée (420 ms, liquide.js), le
         // contenu, lui, change tout de suite, comme en 3.0.8.
+        // 3.0.11 : en FLIP, le panneau ne prend plus d'images à la pastille ; il change de forme en même temps
+        // qu'elle glisse, depuis la forme qu'il a à l'écran (un aller-retour rapide repart d'où il est, sans saut)
         const avant = cible; poserVue();
         const change = avant.x !== cible.x || avant.w !== cible.w || avant.h !== cible.h;
-        if (change) morpher(avant, cible, true, large() ? 0 : 420);
-        if ((!change || !large()) && !reduit.matches) corps(c).animate({ opacity: [0, 1], transform: ['translate3d(0, 8px, 0)', 'none'] }, { duration: 260, easing: 'cubic-bezier(.3,1.25,.5,1)' });
+        // au téléphone aussi, quand la forme change d'échelle (les Réglages sous Williams en grand), le contenu attend
+        // la fin du mouvement : sous la transformation, il paraissait étiré (jusqu'à 1,68 fois sa hauteur)
+        const fondre = large() || Math.abs(visible.w / cible.w - 1) > 0.15 || Math.abs(visible.h / cible.h - 1) > 0.15;
+        if (change) morpher({ ...avant, x: visible.x, y: visible.y, w: visible.w, h: visible.h }, cible, true, fondre);
+        if ((!change || !fondre) && !reduit.matches) corps(c).animate({ opacity: [0, 1], transform: ['translate3d(0, 8px, 0)', 'none'] }, { duration: 260, easing: 'cubic-bezier(.3,1.25,.5,1)' });
       } else {
         dernierOrigine = origine || dock;
         const de = rectDe(dernierOrigine);
@@ -569,13 +613,13 @@
         vue.dataset.etat = 'ouvert'; vue.inert = false;
         derniere = { dx: -1, dy: -1, o: -1, r: -1 };
         if (reduit.matches) {
-          vue.style.transform = ''; vue.style.opacity = '1'; rail.style.opacity = '1';
+          vue.style.translate = ''; vue.style.opacity = '1'; rail.style.opacity = '1';
           onglets.forEach((g) => { g.style.opacity = '1'; g.style.transform = ''; });
           vue.animate({ opacity: [0, 1] }, { duration: 240, easing: 'linear' });
           rail.animate({ opacity: [0, 1] }, { duration: 240, easing: 'linear' });
         } else {
           // la première image vient de la boucle de rendu : en attendant, le panneau reste invisible
-          vue.style.opacity = '0'; vue.style.transform = large() ? 'translate3d(100vw, 0, 0)' : 'translate3d(0, 100vh, 0)';
+          vue.style.opacity = '0'; vue.style.translate = large() ? '100vw 0' : '0 100vh';
           onglets.forEach((g) => { g.style.opacity = '0'; }); rail.style.opacity = '0';
         }
       }
@@ -592,7 +636,7 @@
       // le dock reste transparent (mais atteignable au clavier) tant que le panneau n'a pas presque disparu :
       // les deux ne se croisent jamais à l'écran
       delete basEl.dataset.masque; basEl.inert = false; basEl.dataset.retour = 'true';
-      morpher(rectDe(vue), rectDe(dernierOrigine || dock), false);
+      morpher({ ...rectDe(vue), r: cible.r, rb: cible.rb }, rectDe(dernierOrigine || dock), false);
       if (reduit.matches) {
         const a = vue.animate({ opacity: [1, 0] }, { duration: 240, easing: 'linear', fill: 'forwards' });
         rail.animate({ opacity: [1, 0] }, { duration: 240, easing: 'linear' });
@@ -604,7 +648,8 @@
     function terminerFermeture() {
       if (!fermeture) return;
       fermeture = false; delete basEl.dataset.retour;
-      vue.dataset.etat = 'ferme'; vue.style.transform = ''; vue.style.opacity = ''; rail.style.opacity = '';
+      animsV.forEach((a) => a.cancel()); animsV = []; delete vue.dataset.morphe;   // la forme du dock, tenue jusqu'ici
+      vue.dataset.etat = 'ferme'; vue.style.translate = ''; vue.style.opacity = ''; rail.style.opacity = '';
       delete rail.dataset.visible;
       onglets.forEach((g) => { g.style.opacity = ''; g.style.transform = ''; });
     }
@@ -755,10 +800,30 @@
         <div class="tuiles" data-tuiles></div></section>
       <section class="bloc visionneuse" aria-label="Visionneuse" data-visionneuse></section></div>`;
     const grilleMedia = corps('medias').querySelector('.grille-medias');
+    // dans l'application, toucher une tuile ouvre la visionneuse native : la colonne de démonstration n'a rien à montrer
+    grilleMedia.classList.toggle('reel', REEL);
+    // 3.0.11 : vraies vignettes (celles que WhatsApp joint aux images, vidéos, autocollants et documents), demandées au
+    // pont par paquets, gardées ici ; null = le message n'en a pas
+    const vignettesMedia = new Map();
+    const VISUELS = new Set(['image', 'video', 'sticker']);
+    function demanderVignettes(liste) {
+      if (!REEL || !SOURCE.vignettes) return;
+      const ids = liste.filter((m) => !vignettesMedia.has(m.id)).map((m) => m.id).slice(0, 60);
+      if (!ids.length) return;
+      let r = {};
+      try { r = SOURCE.vignettes(ids); } catch (erreur) { /* sans vignette, la tuile garde son icône */ }
+      for (const id of ids) vignettesMedia.set(id, typeof r[id] === 'string' && r[id].startsWith('data:image/') ? r[id] : null);
+      for (const id of ids) {
+        const url = vignettesMedia.get(id), v = url && corps('medias').querySelector(`[data-tuiles] [data-id="${CSS.escape(id)}"] .vignette`);
+        if (v) { const img = document.createElement('img'); img.alt = ''; img.decoding = 'async'; img.src = url; v.replaceChildren(img, ...v.querySelectorAll('.tuile-badge')); }
+      }
+      if (liste.some((m) => !vignettesMedia.has(m.id))) setTimeout(() => demanderVignettes(liste), 0);
+    }
     // les boutons de type restent en place, la pastille liquide glisse de l'un à l'autre : seuls l'état et le compteur changent
     const typesMedia = corps('medias').querySelector('[data-media-types]');
     typesMedia.innerHTML = TYPES.map((t) => `<button type="button" data-media-type="${t}" aria-pressed="false">${t}<span class="compte"></span></button>`).join('');
     const glisseTypes = global.Liquide.glisseur(typesMedia, { cadre: () => typesMedia.closest('.bloc') || typesMedia });
+    global.Liquide.bords(typesMedia);
     function dessinerMedias() {
       const medias = SOURCE.media();
       const q = sansAccents(rechercheMedia.trim());
@@ -771,15 +836,20 @@
       const montres = medias.map((m, i) => [m, i]).filter(([m]) => (typeMedia === 'Tout' || GENRE(m) === typeMedia) && (!q || sansAccents(`${m.piece.nom} ${m.texte}`).includes(q)));
       // 3.0.10 : rangée par mois, du plus récent au plus ancien (les messages arrivent déjà dans cet ordre)
       let moisRendu = '';
+      // 3.0.11 : grille dense de vignettes carrées ; une image, une vidéo ou un autocollant ne porte aucun texte (le
+      // message qui l'accompagne se lit à l'ouverture), un document ou un son garde son nom sur une ligne
       corps('medias').querySelector('[data-tuiles]').innerHTML = montres.length ? montres.map(([m, i]) => {
         const [a, b] = TEINTES[GENRE(m)];
         const mois = m.ts ? new Date(m.ts).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }) : '';
         const tete = mois && mois !== moisRendu ? `<h4 class="mois-media">${echapper(mois.charAt(0).toUpperCase() + mois.slice(1))}</h4>` : '';
         if (mois) moisRendu = mois;
-        return `${tete}<button type="button" class="tuile" data-media="${i}" aria-pressed="${i === mediaChoisi}">
-          <span class="vignette" style="background:linear-gradient(135deg, ${a}, ${b})">${svg(ICONE_TYPE(m), 28)}</span>
-          <span class="tuile-nom">${echapper(m.piece.nom)}</span>${sous(`${GENRE(m) === 'Documents' ? m.piece.type : GENRE(m)}, ${m.piece.taille}, ${String(m.jour).toLocaleLowerCase('fr')}`)}</button>`;
+        const visuel = VISUELS.has(m.type), url = vignettesMedia.get(m.id);
+        const resume = [GENRE(m) === 'Documents' ? m.piece.type : GENRE(m), m.piece.nom, m.piece.taille, String(m.jour).toLocaleLowerCase('fr')].filter(Boolean).join(', ');
+        return `${tete}<button type="button" class="tuile${visuel ? ' tuile-visuelle' : ''}" data-media="${i}" data-id="${echapper(m.id)}"${REEL ? '' : ` aria-pressed="${i === mediaChoisi}"`} aria-label="${echapper(resume)}">
+          <span class="vignette" style="background:linear-gradient(135deg, ${a}, ${b})">${url ? `<img alt="" decoding="async" src="${echapper(url)}">` : svg(ICONE_TYPE(m), 24)}${m.type === 'video' ? `<span class="tuile-badge">${svg('<path d="m8 5 11 7-11 7z"/>', 12)}</span>` : ''}</span>
+          ${visuel ? '' : `<span class="tuile-nom">${echapper(m.piece.nom)}</span>`}</button>`;
       }).join('') : '<p class="vide">Aucun média dans cette catégorie.</p>';
+      demanderVignettes(montres.map(([m]) => m).filter((m) => VISUELS.has(m.type) || m.type === 'document'));
       dessinerVisionneuse();
     }
     let zoomMedia = 1, lectureMedia = false;
@@ -1170,7 +1240,7 @@
     async function prechauffer() {
       const fini = () => { document.documentElement.dataset.prechauffe = 'true'; };
       if (partie || fermeture) return fini();
-      vue.dataset.etat = 'ouvert'; vue.style.opacity = '0.01'; vue.style.transform = '';
+      vue.dataset.etat = 'ouvert'; vue.style.opacity = '0.01'; vue.style.translate = '';
       rail.dataset.visible = 'true'; rail.style.opacity = '0.01';
       for (const c of Object.keys(PARTIES)) {
         for (const el of vue.querySelectorAll('.vue-corps')) el.classList.toggle('actif', el.dataset.partie === c);

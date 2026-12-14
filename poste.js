@@ -88,6 +88,11 @@
       <section class="bloc poste-tete" data-tete aria-live="polite"></section>
       <div class="poste-contenu" data-contenu></div></div>`;
     const tete = racine.querySelector('[data-tete]'), contenu = racine.querySelector('[data-contenu]');
+    // 3.0.11 : la vue choisie est portée par la pastille liquide des autres groupes de choix (liquide.js), qui glisse
+    // d'une vue à l'autre, comme les vues de la Discussion
+    const barreVues = racine.querySelector('.poste-vues');
+    const glisseVues = global.Liquide ? global.Liquide.glisseur(barreVues, { cadre: () => barreVues }) : null;
+    global.Liquide?.bords(barreVues);
     const poste = () => SOURCE.poste() || {};
     const direct = (p = poste()) => p.mode === 'direct' && Boolean(p.liaison && p.liaison.repond);
     const lie = (p = poste()) => Boolean(p.liaison && p.liaison.appaire);
@@ -271,7 +276,7 @@
       const metaO = [];
       if (s && s !== titre) metaO.push(e(s));
       if (vu > 0) metaO.push('vu ' + e(depuis(vu > 1e11 ? vu : vu * 1000)));
-      if (t.active) metaO.push('<span class="actif">actif</span>');
+      if (t.active) metaO.push('<span class="onglet-actif">actif</span>');
       if (t.audible) metaO.push('son');
       if (t.pinned) metaO.push('épinglé');
       const id = num(t, 'id');
@@ -847,6 +852,8 @@
     function choisirVue(c) {
       vue = c;
       for (const b of racine.querySelectorAll('.poste-vue')) b.setAttribute('aria-pressed', String(b.dataset.vue === c));
+      if (glisseVues) glisseVues.placer();
+      barreVues.querySelector(`[data-vue="${c}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });   // au centre : jamais sous le fondu du bord
       clearInterval(minuterie); minuterie = 0;
       dessiner();
       if (c === 'traitements') { file.signature = ''; chargerFile(); }

@@ -241,7 +241,7 @@
         if (type === 'message') {
           const r = appel('envoyer', donnees);
           relire(true);
-          return clone(r.m);
+          return r.attente ? { attente: true } : clone(r.m);   // 3.0.11 : liaison lente, l'issue arrive par l'évènement 'envoi'
         }
         if (type === 'transfert') {
           const r = appel('transferer', donnees);
@@ -265,6 +265,7 @@
           rechargerPoste();
           return clone(r);
         }
+        if (type === 'piece') return clone(appel('envoyerPiece', donnees));   // 3.0.11 : l'issue arrive par l'évènement 'piece'
         if (type === 'agent') return null;
         throw new Error('Cette action locale ne change pas la conversation réelle.');
       },
@@ -273,6 +274,7 @@
         return appel('preference', { nom }).valeur;
       },
       choisirPiece(donnees) { return appel('choisirPiece', donnees); },
+      retirerPiece() { return appel('retirerPiece'); },
       // message vocal : commencerVocal lance l'enregistrement natif (geste requis ; destinataire et citation
       // facultatifs), terminerVocal l'arrête et rend le résultat tout de suite : { annulee } ou { m }, la bulle
       // envoyée. Seul l'abandon par le pont (application passée en arrière-plan) arrive en évènement 'vocal'.
@@ -283,6 +285,7 @@
         if (r.m) { try { rechargerMessages(); rechargerAgents(); } catch (erreur) { /* relu au prochain évènement */ } }
         return r;
       },
+      vignettes(ids) { return appel('vignettes', { ids }).vignettes || {}; },   // 3.0.11 : vignettes de la galerie
       ouvrirMedia(m, liste) { appel('ouvrirMedia', { id: m.id, liste: liste.map((x) => x.id) }); },
       copier(texte) { appel('copier', { texte }); },
       ouvrirLien(url) { appel('ouvrirLien', { url }); },
@@ -330,7 +333,8 @@
       try {
         // des messages plus anciens viennent d'être rangés : la lecture vers le passé reprend dans le magasin
         if (e.type === 'historique' && Number(e.nombre) > 0) resteAnciens = true;
-        if (['message', 'maj', 'historique', 'pret', 'piece', 'vocal'].includes(e.type)) {
+        // une pièce qui se copie, est refusée ou annulée ne change pas le fil : seule celle qui est partie le relit
+        if (['message', 'maj', 'historique', 'pret', 'piece', 'vocal', 'envoi'].includes(e.type) && !(e.type === 'piece' && e.etat !== 'envoyee')) {
           rechargerMessages(); rechargerAgents();
         }
         if (e.type === 'etat' || e.type === 'appaire' || e.type === 'deconnecte' || e.type === 'pret') etat = appel('etat');
